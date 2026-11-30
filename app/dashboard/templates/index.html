@@ -246,6 +246,34 @@
             gap: 10px;
         }
 
+        .dependency-search {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin: 0 0 12px;
+        }
+
+        .dependency-search input {
+            min-width: 260px;
+            flex: 1 1 320px;
+            border: 1px solid rgba(116, 139, 180, .22);
+            border-radius: 10px;
+            background: rgba(7, 11, 20, 0.82);
+            color: #e8eef8;
+            padding: 10px 12px;
+            outline: none;
+        }
+
+        .dependency-search input:focus {
+            border-color: #60a5fa;
+            box-shadow: 0 0 0 3px rgba(96, 165, 250, .10);
+        }
+
+        .dependency-search small {
+            color: #8fa1bc;
+        }
+
         .output {
             border-radius: 12px;
             background: rgba(7, 11, 20, 0.72);
@@ -917,6 +945,20 @@
 
                 </div>
 
+                <div class="dependency-search">
+                    <input
+                        id="dependencySearch"
+                        type="search"
+                        placeholder="Filter by file name or function name..."
+                        aria-label="Filter dependency graph"
+                        oninput="filterDependencyGraph()"
+                    >
+                    <button class="secondary" type="button" onclick="clearDependencyFilter()">
+                        Clear Filter
+                    </button>
+                    <small id="dependencyFilterSummary">Showing all dependencies</small>
+                </div>
+
                 <div class="dependency-legend" id="dependencyLegend">
                     <span><i class="legend-dot repository-dot"></i>Repository</span>
                     <span><i class="legend-dot file-dot"></i>File</span>
@@ -997,6 +1039,7 @@
 
         let architectureNetwork = null;
         let dependencyNetwork = null;
+        let currentDependencyGraph = null;
 
         let currentRepositoryId = null;
 
@@ -1751,7 +1794,12 @@
                     `/dashboard/dependencies/${encodeURIComponent(repositoryId)}`
                 );
 
+                currentDependencyGraph = data;
+                document.getElementById("dependencySearch").value = "";
                 drawDependencyGraph(data);
+
+                document.getElementById("dependencyFilterSummary").textContent =
+                    `Showing all dependencies (${data.total_nodes ?? data.nodes?.length ?? 0} nodes)`;
 
                 document.getElementById("totalNodes").textContent =
                     data.total_nodes ?? data.nodes?.length ?? 0;
@@ -1854,11 +1902,11 @@
                             : `${node.group || "Node"}: ${fullName}${node.title ? `\n${node.title}` : ""}`,
                         group: node.group,
                         shape: shape,
-                        size: size,
+                        size: node.highlighted ? size + 6 : size,
 
                         color: {
-                            background: color,
-                            border: border,
+                            background: node.highlighted ? "#f59e0b" : color,
+                            border: node.highlighted ? "#fde68a" : border,
 
                             highlight: {
                                 background: "#f59e0b",
@@ -1887,7 +1935,9 @@
 
                     let color = "#64748b";
 
-                    if (edge.label === "CONTAINS") {
+                    if (edge.highlighted) {
+                        color = "#fbbf24";
+                    } else if (edge.label === "CONTAINS") {
                         color = "#38bdf8";
                     } else if (edge.label === "DEFINES") {
                         color = "#34d399";
@@ -1906,6 +1956,8 @@
                         title: edge.label || "relationship",
 
                         arrows: "to",
+
+                        width: edge.highlighted ? 4 : 1.5,
 
                         color: {
                             color: color,
@@ -2333,6 +2385,106 @@
 
         });
 
+
+        function clearDependencyFilter() {
+            const input = document.getElementById("dependencySearch");
+            if (input) {
+                input.value = "";
+            }
+
+            if (currentDependencyGraph) {
+                drawDependencyGraph(currentDependencyGraph);
+                const nodeCount = currentDependencyGraph.total_nodes
+                    ?? currentDependencyGraph.nodes?.length
+                    ?? 0;
+                document.getElementById("dependencyFilterSummary").textContent =
+                    `Showing all dependencies (${nodeCount} nodes)`;
+            }
+        }
+
+
+        function filterDependencyGraph() {
+            if (!currentDependencyGraph) {
+                return;
+            }
+
+            const query = document.getElementById("dependencySearch")
+                ?.value
+                ?.trim()
+                .toLowerCase();
+
+            if (!query) {
+                clearDependencyFilter();
+                return;
+            }
+
+            const allNodes = currentDependencyGraph.nodes || [];
+            const allEdges = currentDependencyGraph.edges || [];
+
+            const matches = allNodes.filter(node => {
+                const label = String(node.label || "").toLowerCase();
+                const title = String(node.title || "").toLowerCase();
+                const id = String(node.id || "").toLowerCase();
+
+                if (node.group === "File") {
+                    const fileName = label.split("/").pop();
+                    return fileName === query;
+                }
+
+                return label === query
+                    || title.includes(query)
+                    || id.includes(query);
+            });
+
+            if (!matches.length) {
+                drawDependencyGraph({
+                    ...currentDependencyGraph,
+                    nodes: [],
+                    edges: [],
+                    total_nodes: 0,
+                    total_edges: 0
+                });
+                document.getElementById("dependencyFilterSummary").textContent =
+                    `No matches found for "${query}"`;
+                return;
+            }
+
+            const keepNodeIds = new Set(matches.map(node => node.id));
+
+            const filteredEdges = allEdges
+                .filter(edge =>
+                    matches.some(match =>
+                        match.id === edge.from || match.id === edge.to
+                    )
+                )
+                .map(edge => ({
+                    ...edge,
+                    highlighted: true
+                }));
+
+            filteredEdges.forEach(edge => {
+                keepNodeIds.add(edge.from);
+                keepNodeIds.add(edge.to);
+            });
+
+            const filteredNodes = allNodes
+                .filter(node => keepNodeIds.has(node.id))
+                .map(node => ({
+                    ...node,
+                    highlighted: matches.some(match => match.id === node.id)
+                }));
+
+            drawDependencyGraph({
+                ...currentDependencyGraph,
+                nodes: filteredNodes,
+                edges: filteredEdges,
+                total_nodes: filteredNodes.length,
+                total_edges: filteredEdges.length
+            });
+
+            document.getElementById("dependencyFilterSummary").textContent =
+                `${matches.length} match(es), ${filteredNodes.length} related nodes, ${filteredEdges.length} relationships`;
+        }
 
     </script>
 
