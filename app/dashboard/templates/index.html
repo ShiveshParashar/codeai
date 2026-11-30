@@ -1,0 +1,2341 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>CodeMind AI | Engineering Intelligence</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --surface-0: #070b14;
+            --surface-1: #0c1322;
+            --surface-2: #111a2b;
+            --border: rgba(148, 163, 184, 0.14);
+            --text: #f1f5f9;
+            --muted: #93a4bc;
+            --accent: #7c83ff;
+            --accent-strong: #5b61e9;
+            --cyan: #22d3ee;
+            --success: #34d399;
+            --danger: #fb7185;
+            --warning: #fbbf24;
+        }
+
+        body {
+            font-family: Inter, Arial, sans-serif;
+            background:
+                radial-gradient(circle at 78% 8%, rgba(124, 131, 255, 0.10), transparent 24%),
+                radial-gradient(circle at 15% 85%, rgba(34, 211, 238, 0.055), transparent 22%),
+                var(--surface-0);
+            color: #e5e7eb;
+            min-height: 100vh;
+        }
+
+        header {
+            padding: 22px 35px;
+            background: rgba(7, 11, 20, 0.88);
+            border-bottom: 1px solid rgba(116, 139, 180, .12);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        header h1 {
+            font-size: 25px;
+            color: #60a5fa;
+        }
+
+        header p {
+            color: #9ca3af;
+            font-size: 13px;
+            margin-top: 5px;
+        }
+
+        .status {
+            color: #34d399;
+            font-size: 13px;
+        }
+
+        .container {
+            max-width: 1450px;
+            margin: auto;
+            padding: 30px;
+        }
+
+        .section {
+            border-radius: 16px;
+            background: linear-gradient(145deg, rgba(17, 26, 43, 0.92), rgba(12, 19, 34, 0.92));
+            border: 1px solid rgba(116, 139, 180, .12);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
+            padding: 22px;
+            margin-bottom: 24px;
+        }
+
+        .section h2 {
+            font-size: 15px;
+            margin-bottom: 18px;
+            color: #f9fafb;
+            letter-spacing: -0.01em;
+        }
+
+        .section-description {
+            color: #9ca3af;
+            font-size: 13px;
+            margin-top: -10px;
+            margin-bottom: 18px;
+        }
+
+        .repository-controls {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        input,
+        textarea {
+            border-radius: 10px;
+            background: rgba(7, 11, 20, 0.72);
+            color: white;
+            border: 1px solid rgba(116, 139, 180, .14);
+            padding: 12px;
+            outline: none;
+            font-size: 14px;
+        }
+
+        input:focus,
+        textarea:focus {
+            border-color: rgba(124, 131, 255, 0.72);
+            box-shadow: 0 0 0 3px rgba(124, 131, 255, 0.10);
+        }
+
+        #githubUrl {
+            flex: 1;
+            min-width: 250px;
+        }
+
+        textarea {
+            width: 100%;
+            resize: vertical;
+            min-height: 100px;
+            margin-bottom: 12px;
+        }
+
+        button {
+            min-height: 42px;
+            border-radius: 10px;
+            padding: 11px 17px;
+            background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+            color: white;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            transition: 0.2s;
+            box-shadow: 0 8px 20px rgba(91, 97, 233, 0.16);
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        button.secondary {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            box-shadow: none;
+        }
+
+        button.success {
+            background: linear-gradient(135deg, #0d9488, #14b8a6);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 18px;
+            margin-bottom: 24px;
+        }
+
+        .metric {
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: linear-gradient(145deg, rgba(17, 26, 43, 0.96), rgba(10, 16, 29, 0.96));
+            padding: 12px;
+        }
+
+        .metric-label {
+            color: #9ca3af;
+            font-size: 10px;
+        }
+
+        .metric-value {
+            font-size: 18px;
+            font-weight: bold;
+            margin-top: 5px;
+            color: #60a5fa;
+        }
+
+        .visual-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 20px;
+        }
+
+        .chart-container {
+            height: 220px;
+            position: relative;
+        }
+
+        #architectureGraph,
+        #dependencyGraph {
+            border-radius: 14px;
+            border-color: var(--border);
+            background:
+                radial-gradient(circle at 50% 45%, rgba(124, 131, 255, 0.12), transparent 38%),
+                linear-gradient(rgba(148,163,184,.032) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148,163,184,.032) 1px, transparent 1px),
+                var(--surface-1);
+            background-size: auto, 28px 28px, 28px 28px, auto;
+        }
+
+        #dependencyGraph {
+            height: 620px;
+            min-height: 620px;
+        }
+
+        .file-list {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .file-item {
+            padding: 11px;
+            border-bottom: 1px solid #263244;
+            font-size: 13px;
+            color: #d1d5db;
+            overflow-wrap: anywhere;
+        }
+
+        .file-item:last-child {
+            border-bottom: none;
+        }
+
+        .file-item:hover {
+            background: #1f2937;
+        }
+
+        .action-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .output {
+            border-radius: 12px;
+            background: rgba(7, 11, 20, 0.72);
+            border-color: var(--border);
+            margin-top: 18px;
+            padding: 16px;
+            min-height: 70px;
+            max-height: 450px;
+            overflow: auto;
+        }
+
+        .output pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #d1d5db;
+        }
+
+        .muted {
+            color: #9ca3af;
+            font-size: 13px;
+        }
+
+        .error {
+            color: #f87171;
+        }
+
+        .success-text {
+            color: #34d399;
+        }
+
+        .loading {
+            color: #fbbf24;
+        }
+
+        body.codemind-workspace {
+            overflow-x: hidden;
+            background:
+                radial-gradient(circle at 78% 8%, rgba(124, 131, 255, 0.10), transparent 24%),
+                radial-gradient(circle at 15% 85%, rgba(34, 211, 238, 0.055), transparent 22%),
+                var(--surface-0);
+        }
+
+        .codemind-sidebar {
+            position: fixed;
+            z-index: 40;
+            inset: 0 auto 0 0;
+            width: 68px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            padding: 14px 8px;
+            background: rgba(7, 11, 20, 0.96);
+            border-right: 1px solid rgba(116, 139, 180, .12);
+            overflow-y: auto;
+            height: calc(100vh - 0px);
+        }
+
+        .codemind-logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 14px;
+            display: grid;
+            place-items: center;
+            margin-bottom: 18px;
+            color: white;
+            font-weight: 800;
+            background: linear-gradient(145deg, #7c83ff, #9b87f5);
+            box-shadow: 0 12px 32px rgba(124, 131, 255, 0.24);
+        }
+
+        .nav-button {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            display: grid;
+            place-items: center;
+            color: #7f8da5;
+            background: transparent;
+            border: 1px solid transparent;
+            font-size: 18px;
+            padding: 0;
+            transition: 180ms ease;
+        }
+
+        .nav-button:hover,
+        .nav-button.active {
+            background: rgba(124, 131, 255, 0.12);
+            border-color: rgba(124, 131, 255, 0.26);
+        }
+
+        .codemind-workspace header {
+            position: fixed;
+            z-index: 30;
+            left: 68px;
+            right: 0;
+            top: 0;
+            height: 68px;
+            padding: 13px 24px;
+            background: rgba(7, 11, 20, 0.88);
+            border-bottom: 1px solid rgba(116, 139, 180, .12);
+            backdrop-filter: blur(18px);
+        }
+
+        .codemind-workspace header h1 {
+            font-size: 18px;
+        }
+
+        .codemind-workspace header p {
+            margin-top: 2px;
+            font-size: 11px;
+        }
+
+        .codemind-workspace .status {
+            display: none;
+        }
+
+        .codemind-search {
+            position: fixed;
+            z-index: 35;
+            left: 92px;
+            right: 24px;
+            top: 82px;
+            height: 44px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 0 14px;
+            border-radius: 12px;
+            color: #7f8da5;
+            background: rgba(17, 26, 43, 0.88);
+            border: 1px solid rgba(116, 139, 180, .12);
+            backdrop-filter: blur(14px);
+        }
+
+        .codemind-search input {
+            flex: 1;
+            border: 0;
+            background: transparent;
+            padding: 8px;
+            color: #dbe4f5;
+        }
+
+        .keyboard-key {
+            font-size: 11px;
+            border-radius: 5px;
+            padding: 4px 7px;
+            color: #75839b;
+            border: 1px solid rgba(116, 139, 180, .16);
+        }
+
+        .codemind-workspace .container {
+            max-width: none;
+            margin: 0;
+            padding: 142px 24px 40px 92px;
+            display: grid;
+            grid-template-columns: 300px minmax(520px, 1fr);
+            gap: 18px;
+            align-items: start;
+        }
+
+        .workspace-left,
+        .workspace-main {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            min-width: 0;
+        }
+
+        .workspace-left {
+            grid-column: 1;
+        }
+
+        .workspace-main {
+            grid-column: 2;
+        }
+
+        .codemind-workspace .section,
+        .codemind-workspace .grid {
+            margin: 0;
+        }
+
+        .codemind-workspace .section {
+            border-radius: 16px;
+            background: linear-gradient(145deg, rgba(17, 26, 43, 0.92), rgba(12, 19, 34, 0.92));
+            border: 1px solid rgba(116, 139, 180, .12);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
+        }
+
+        .codemind-workspace .section h2 {
+            font-size: 15px;
+            margin-bottom: 12px;
+        }
+
+        .codemind-workspace .section-description {
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .codemind-workspace .grid {
+            position: static;
+            width: 100%;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+
+        .codemind-workspace .metric {
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: linear-gradient(145deg, rgba(17, 26, 43, 0.96), rgba(10, 16, 29, 0.96));
+            padding: 12px;
+        }
+
+        .codemind-workspace .metric-label {
+            font-size: 10px;
+        }
+
+        .codemind-workspace .metric-value {
+            font-size: 18px;
+            margin-top: 5px;
+        }
+
+        #architectureGraph,
+        #dependencyGraph {
+            border-radius: 14px;
+            border-color: var(--border);
+            background:
+                radial-gradient(circle at 50% 45%, rgba(124, 131, 255, 0.12), transparent 38%),
+                linear-gradient(rgba(148,163,184,.032) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148,163,184,.032) 1px, transparent 1px),
+                var(--surface-1);
+            background-size: auto, 28px 28px, 28px 28px, auto;
+        }
+
+        #dependencyGraph {
+            height: 620px;
+            min-height: 620px;
+        }
+
+        .codemind-workspace .visual-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .codemind-workspace .chart-container {
+            height: 220px;
+        }
+
+        footer {
+            text-align: center;
+            color: #6b7280;
+            padding: 25px;
+            font-size: 12px;
+        }
+
+        .agent-report {
+            font-family: Inter, Arial, sans-serif;
+            color: #dbe4f5;
+            line-height: 1.65;
+        }
+
+        .agent-report h1 {
+            font-size: 20px;
+            margin: 4px 0 14px;
+            color: #f8fafc;
+        }
+
+        .agent-report h2 {
+            font-size: 15px;
+            margin: 18px 0 8px;
+            color: #93c5fd;
+        }
+
+        .agent-report p {
+            margin: 6px 0;
+        }
+
+        .agent-report ul,
+        .agent-report ol {
+            margin: 8px 0 8px 22px;
+        }
+
+        .agent-report table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+            font-size: 12px;
+        }
+
+        .agent-report th,
+        .agent-report td {
+            border: 1px solid rgba(116, 139, 180, .18);
+            padding: 8px;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        .agent-report th {
+            background: rgba(96, 165, 250, .08);
+            color: #bfdbfe;
+        }
+
+        .agent-report code {
+            color: #c4b5fd;
+            background: rgba(139, 92, 246, .08);
+            border-radius: 4px;
+            padding: 1px 4px;
+        }
+
+        .dependency-legend {
+            border-radius: 12px;
+            background: rgba(7, 11, 20, 0.68);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px 16px;
+            align-items: center;
+            margin: 0 0 12px;
+            padding: 10px 12px;
+            border: 1px solid rgba(116,139,180,.12);
+            color: #aebbd1;
+            font-size: 11px;
+        }
+
+        .dependency-legend span {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+        }
+
+        .legend-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+            box-shadow: 0 0 10px currentColor;
+        }
+
+        .repository-dot { background: #ef4444; color: #ef4444; }
+        .file-dot { background: #14b8a6; color: #14b8a6; }
+        .symbol-dot { background: #8b5cf6; color: #8b5cf6; }
+
+        .legend-line {
+            width: 20px;
+            height: 2px;
+            display: inline-block;
+        }
+
+        .contains-line { background: #38bdf8; }
+        .defines-line { background: #34d399; }
+        .calls-line { background: #c084fc; }
+
+        @media (max-width: 1100px) {
+            .codemind-workspace .container {
+                grid-template-columns: 260px minmax(420px, 1fr);
+            }
+
+            .codemind-workspace .grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 820px) {
+            .codemind-workspace header {
+                left: 58px;
+            }
+
+            .codemind-sidebar {
+                width: 58px;
+            }
+
+            .codemind-search {
+                left: 74px;
+                right: 12px;
+            }
+
+            .codemind-workspace .container {
+                grid-template-columns: 1fr;
+                padding: 142px 12px 30px 70px;
+            }
+
+            .workspace-left,
+            .workspace-main {
+                grid-column: 1;
+            }
+
+            .codemind-workspace .grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            #architectureGraph,
+            #dependencyGraph {
+                height: 560px;
+                min-height: 560px;
+            }
+
+            #dependencyGraph {
+                height: 620px;
+                min-height: 620px;
+            }
+        }
+
+        @media (max-width: 520px) {
+            .codemind-workspace .grid {
+                grid-template-columns: 1fr;
+            }
+
+            #architectureGraph,
+            #dependencyGraph {
+                height: 360px;
+            }
+        }
+
+        .status-card {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            min-height: 58px;
+        }
+
+        .status-card-icon {
+            width: 34px;
+            height: 34px;
+            flex: 0 0 34px;
+            border-radius: 10px;
+            display: grid;
+            place-items: center;
+            font-weight: 800;
+        }
+
+        .status-card.loading .status-card-icon {
+            color: var(--warning);
+            background: rgba(251, 191, 36, 0.11);
+        }
+
+        .status-card.success-text .status-card-icon {
+            color: var(--success);
+            background: rgba(52, 211, 153, 0.11);
+        }
+
+        .status-card.error .status-card-icon {
+            color: var(--danger);
+            background: rgba(251, 113, 133, 0.11);
+        }
+
+        .status-card strong {
+            display: block;
+            margin-bottom: 3px;
+            color: var(--text);
+        }
+
+        .status-card span {
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .status-card.loading .status-card-icon {
+            animation: codemind-pulse 1.2s ease-in-out infinite;
+        }
+
+        .status-summary {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+            padding-left: 46px;
+        }
+
+        .status-summary span {
+            border-radius: 999px;
+            padding: 6px 9px;
+            border: 1px solid var(--border);
+            background: rgba(17, 26, 43, 0.78);
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        @keyframes codemind-pulse {
+            0%, 100% { transform: scale(1); opacity: 0.7; }
+            50% { transform: scale(1.08); opacity: 1; }
+        }
+    </style>
+</head>
+
+<body class="codemind-workspace">
+
+    <aside class="codemind-sidebar">
+        <div class="codemind-logo">C</div>
+        <button class="nav-button active" title="Architecture" onclick="scrollToSection('architectureGraph')">⌘</button>
+        <button class="nav-button" title="Repository" onclick="scrollToSection('githubUrl')">◫</button>
+        <button class="nav-button" title="Dependencies" onclick="scrollToSection('dependencyGraph')">⌁</button>
+        <button class="nav-button" title="Agent" onclick="scrollToSection('agentQuestion')">✦</button>
+        <button class="nav-button" title="Tests" onclick="scrollToSection('testOutput')">✓</button>
+    </aside>
+
+    <header>
+        <div>
+            <h1>CodeMind AI</h1>
+            <p>Repository Intelligence Workspace</p>
+        </div>
+
+        <div class="status">
+            ● Engineering Dashboard
+        </div>
+    </header>
+
+    <div class="codemind-search">
+        <span>⌕</span>
+        <input id="workspaceSearch" type="search" placeholder="Ask CodeMind or search the repository...">
+        <span class="keyboard-key">⌘ K</span>
+    </div>
+
+    <main class="container">
+
+        <div class="workspace-left">
+
+            <!-- GITHUB REPOSITORY CONNECTION -->
+
+            <section class="section">
+
+                <h2>Connect GitHub Repository</h2>
+
+                <p class="section-description">
+                    Paste your GitHub repository URL. CodeMind AI will clone
+                    the repository and generate its Repository ID automatically.
+                </p>
+
+                <div class="repository-controls">
+
+                    <input type="url" id="githubUrl" placeholder="https://github.com/owner/repository">
+
+                    <button id="connectButton" onclick="connectRepository()">
+                        Connect Repository
+                    </button>
+
+                    <button class="secondary" onclick="refreshDashboard()">
+                        Refresh
+                    </button>
+
+                </div>
+
+                <div id="connectionStatus" class="output">
+                    <p class="muted">No repository connected yet.</p>
+                </div>
+
+            </section>
+
+
+            <!-- REPOSITORY METRICS -->
+
+            <div class="grid">
+
+                <div class="metric">
+                    <div class="metric-label">Source Files</div>
+                    <div class="metric-value" id="totalFiles">0</div>
+                </div>
+
+                <div class="metric">
+                    <div class="metric-label">Languages</div>
+                    <div class="metric-value" id="totalLanguages">0</div>
+                </div>
+
+                <div class="metric">
+                    <div class="metric-label">Graph Nodes</div>
+                    <div class="metric-value" id="totalNodes">0</div>
+                </div>
+
+                <div class="metric">
+                    <div class="metric-label">Graph Relationships</div>
+                    <div class="metric-value" id="totalEdges">0</div>
+                </div>
+
+            </div>
+
+
+            <!-- ANALYTICS -->
+
+            <section class="section">
+
+                <h2>Codebase Overview</h2>
+
+                <p class="section-description">
+                    Analyze the repository's file types and top-level directory structure.
+                </p>
+
+                <div class="visual-grid">
+
+                    <div>
+                        <h3 class="chart-heading">
+                            File Types by Count
+                        </h3>
+
+                        <div class="chart-container">
+                            <canvas id="languageChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 class="chart-heading">
+                            Files per Top-Level Directory
+                        </h3>
+
+                        <div class="chart-container">
+                            <canvas id="directoryChart"></canvas>
+                        </div>
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- REPOSITORY EXPLORER -->
+
+            <section class="section">
+
+                <h2>Repository Explorer</h2>
+
+                <p class="section-description">
+                    Files discovered during repository analysis.
+                </p>
+
+                <div id="fileList" class="file-list">
+                    <p class="muted">Connect a repository to view its files.</p>
+                </div>
+
+            </section>
+
+        </div>
+
+
+        <div class="workspace-main">
+
+            <!-- ARCHITECTURE VISUALIZATION -->
+
+            <section class="section">
+
+                <h2>Architecture Visualization</h2>
+
+                <p class="section-description">
+                    Visual overview of the repository's top-level directory structure.
+                    This is a directory-based view, not a complete dependency architecture.
+                </p>
+
+                <div id="architectureGraph"></div>
+
+            </section>
+
+
+            <!-- NEO4J DEPENDENCY GRAPH -->
+
+            <section class="section">
+
+                <h2>Neo4j Dependency Intelligence</h2>
+
+                <p class="section-description">
+                    Actual Repository, File and Symbol relationships stored in Neo4j.
+                </p>
+
+                <div class="action-buttons" style="margin-bottom: 18px;">
+
+                    <button class="success" onclick="loadDependencyGraph()">
+                        Load Dependency Graph
+                    </button>
+
+                    <button class="secondary" onclick="fitDependencyGraph()">
+                        Fit Graph
+                    </button>
+
+                </div>
+
+                <div class="dependency-legend" id="dependencyLegend">
+                    <span><i class="legend-dot repository-dot"></i>Repository</span>
+                    <span><i class="legend-dot file-dot"></i>File</span>
+                    <span><i class="legend-dot symbol-dot"></i>Symbol</span>
+                    <span><i class="legend-line contains-line"></i>Contains</span>
+                    <span><i class="legend-line defines-line"></i>Defines</span>
+                    <span><i class="legend-line calls-line"></i>Calls</span>
+                </div>
+
+                <div id="dependencyGraph"></div>
+
+                <div id="dependencyStatus" class="output">
+                    <p class="muted">
+                        Load the dependency graph to analyze repository relationships.
+                    </p>
+                </div>
+
+            </section>
+
+
+            <!-- AI ENGINEERING AGENT -->
+
+            <section class="section">
+
+                <h2>Autonomous AI Engineering Agent</h2>
+
+                <p class="section-description">
+                    Ask questions about repository architecture, implementation,
+                    dependencies, functions and code behavior.
+                </p>
+
+                <textarea id="agentQuestion" placeholder="Example: Explain how authentication works in this repository."></textarea>
+
+                <button onclick="investigateRepository()">
+                    Investigate Repository
+                </button>
+
+                <div id="agentOutput" class="output">
+                    <p class="muted">AI investigation results will appear here.</p>
+                </div>
+
+            </section>
+
+
+            <!-- ISOLATED TEST EXECUTION -->
+
+            <section class="section">
+
+                <h2>Isolated Test Execution</h2>
+
+                <p class="section-description">
+                    Execute repository tests using the isolated Docker test runner.
+                </p>
+
+                <button class="success" onclick="runRepositoryTests()">
+                    Run Repository Tests
+                </button>
+
+                <div id="testOutput" class="output">
+                    <p class="muted">Test execution results will appear here.</p>
+                </div>
+
+            </section>
+
+        </div>
+
+    </main>
+
+    <footer>
+        CodeMind AI | Codebase Knowledge Intelligence
+    </footer>
+
+
+    <script>
+
+        let languageChart = null;
+        let directoryChart = null;
+
+        let architectureNetwork = null;
+        let dependencyNetwork = null;
+
+        let currentRepositoryId = null;
+
+
+        // --------------------------------------------------
+        // COMMON HELPERS
+        // --------------------------------------------------
+
+        function getRepositoryId() {
+
+            const repositoryId = currentRepositoryId;
+
+            if (!repositoryId) {
+                throw new Error("Please connect a GitHub repository first.");
+            }
+
+            return repositoryId;
+        }
+
+
+        function showOutput(elementId, data, status = "") {
+
+            const element = document.getElementById(elementId);
+            element.replaceChildren();
+
+            if (status) {
+                const card = document.createElement("div");
+                card.className = `status-card ${status}`;
+
+                const icon = document.createElement("div");
+                icon.className = "status-card-icon";
+                icon.textContent = status === "error" ? "!" : status === "success-text" ? "✓" : "•••";
+
+                const content = document.createElement("div");
+                const title = document.createElement("strong");
+                title.textContent = status === "error"
+                    ? "Operation Failed"
+                    : status === "success-text"
+                        ? "Operation Successful"
+                        : "Processing";
+
+                const detail = document.createElement("span");
+                detail.textContent = typeof data === "string"
+                    ? data
+                    : (data?.message || data?.detail || data?.error || "Please wait while the repository is being analyzed.");
+
+                content.append(title, detail);
+                card.append(icon, content);
+                element.appendChild(card);
+
+                if (typeof data === "object" && data) {
+                    const summaryItems = Object.entries(data)
+                        .filter(([key, value]) => key !== "message" && value !== null && typeof value !== "object")
+                        .slice(0, 8);
+
+                    if (summaryItems.length) {
+                        const summary = document.createElement("div");
+                        summary.className = "status-summary";
+                        for (const [key, value] of summaryItems) {
+                            const item = document.createElement("span");
+                            item.textContent = `${key.replaceAll("_", " ")}: ${value}`;
+                            summary.appendChild(item);
+                        }
+                        element.appendChild(summary);
+                    }
+                }
+                return;
+            }
+
+            const pre = document.createElement("pre");
+            pre.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+            element.appendChild(pre);
+        }
+
+
+        async function apiRequest(url, options = {}) {
+
+            const response = await fetch(url, options);
+            const text = await response.text();
+
+            let data;
+
+            try {
+                data = text ? JSON.parse(text) : {};
+            } catch {
+                data = {
+                    detail: text || "Invalid server response"
+                };
+            }
+
+            if (!response.ok) {
+
+                const detail =
+                    data.detail || data.message || response.statusText;
+
+                throw new Error(
+                    typeof detail === "string"
+                        ? detail
+                        : JSON.stringify(detail)
+                );
+            }
+
+            return data;
+        }
+
+
+        function jsonPost(url, body = undefined) {
+
+            const options = {
+                method: "POST"
+            };
+
+            if (body !== undefined) {
+
+                options.headers = {
+                    "Content-Type": "application/json"
+                };
+
+                options.body = JSON.stringify(body);
+            }
+
+            return apiRequest(url, options);
+        }
+
+
+        // --------------------------------------------------
+        // CONNECT GITHUB REPOSITORY
+        // --------------------------------------------------
+
+        async function connectRepository() {
+
+            const githubUrl = document
+                .getElementById("githubUrl")
+                .value
+                .trim();
+
+            if (!githubUrl) {
+                showOutput(
+                    "connectionStatus",
+                    "Please enter a GitHub repository URL.",
+                    "error"
+                );
+                return;
+            }
+
+            if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/?.*$/.test(githubUrl)) {
+                showOutput(
+                    "connectionStatus",
+                    "Enter a repository URL, for example: https://github.com/owner/repository",
+                    "error"
+                );
+                return;
+            }
+
+            const button = document.getElementById("connectButton");
+
+            try {
+
+                button.disabled = true;
+                button.textContent = "Connecting...";
+
+                showOutput(
+                    "connectionStatus",
+                    "Connecting and cloning GitHub repository...",
+                    "loading"
+                );
+
+                const data = await jsonPost(
+                    "/repositories/connect",
+                    {
+                        github_url: githubUrl
+                    }
+                );
+
+                if (!data.repository_id) {
+                    throw new Error(
+                        "Repository ID was not returned by the API."
+                    );
+                }
+
+                currentRepositoryId = data.repository_id;
+
+                showOutput(
+                    "connectionStatus",
+                    {
+                        message: "Repository connected successfully!",
+                        repository_id: data.repository_id,
+                        github_url: githubUrl
+                    },
+                    "success-text"
+                );
+
+                await loadRepository();
+
+            } catch (error) {
+
+                showOutput(
+                    "connectionStatus",
+                    error.message,
+                    "error"
+                );
+
+            } finally {
+
+                button.disabled = false;
+                button.textContent = "Connect Repository";
+
+            }
+
+        }
+
+
+        // --------------------------------------------------
+        // LOAD REPOSITORY
+        // --------------------------------------------------
+
+        async function loadRepository() {
+
+            try {
+
+                const repositoryId = getRepositoryId();
+
+                const data = await apiRequest(
+                    `/dashboard/repository/${encodeURIComponent(repositoryId)}`
+                );
+
+                document.getElementById("totalFiles").textContent =
+                    data.total_source_files ?? data.total_files ?? 0;
+
+                renderFileList(data.files || []);
+
+                showOutput(
+                    "connectionStatus",
+                    {
+                        message: "Repository loaded successfully.",
+                        repository_id: repositoryId
+                    },
+                    "success-text"
+                );
+
+                await loadAnalytics();
+
+            } catch (error) {
+
+                showOutput(
+                    "connectionStatus",
+                    error.message,
+                    "error"
+                );
+
+            }
+
+        }
+
+
+        // --------------------------------------------------
+        // REPOSITORY FILE LIST
+        // --------------------------------------------------
+
+        function renderFileList(files) {
+
+            const container = document.getElementById("fileList");
+
+            container.replaceChildren();
+
+            if (!files.length) {
+
+                const message = document.createElement("p");
+
+                message.className = "muted";
+                message.textContent = "No files found.";
+
+                container.appendChild(message);
+
+                return;
+            }
+
+            files.forEach(file => {
+
+                const item = document.createElement("div");
+
+                item.className = "file-item";
+
+                item.textContent = typeof file === "string"
+                    ? file
+                    : file.path || JSON.stringify(file);
+
+                container.appendChild(item);
+
+            });
+
+        }
+
+
+        // --------------------------------------------------
+        // ANALYTICS
+        // --------------------------------------------------
+
+        async function loadAnalytics() {
+
+            try {
+
+                const repositoryId = getRepositoryId();
+
+                const data = await apiRequest(
+                    `/dashboard/analytics/${encodeURIComponent(repositoryId)}`
+                );
+
+                const languages = data.languages || {};
+                const directories = data.directories || {};
+
+                renderLanguageChart(languages);
+                renderDirectoryChart(directories);
+
+                document.getElementById("totalLanguages").textContent =
+                    Object.keys(languages).length;
+
+                renderArchitectureGraph(directories);
+
+            } catch (error) {
+
+                console.error("Analytics error:", error);
+
+            }
+
+        }
+
+
+        function renderLanguageChart(languages) {
+
+            const labels = Object.keys(languages);
+            const values = Object.values(languages);
+
+            if (languageChart) {
+                languageChart.destroy();
+            }
+
+            languageChart = new Chart(
+                document.getElementById("languageChart"),
+                {
+                    type: "doughnut",
+
+                    data: {
+                        labels: labels,
+
+                        datasets: [{
+                            data: values,
+                            backgroundColor: [
+                                "#7c83ff", "#22d3ee", "#34d399", "#f472b6",
+                                "#fbbf24", "#60a5fa", "#a78bfa", "#fb7185",
+                                "#2dd4bf", "#fb923c"
+                            ],
+                            borderColor: "#0c1322",
+                            borderWidth: 3,
+                            hoverBorderWidth: 4,
+                            hoverOffset: 8,
+                        }]
+                    },
+
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: "68%",
+
+                        plugins: {
+                            legend: {
+                                position: "bottom",
+                                labels: {
+                                    color: "#b6c2d6",
+                                    usePointStyle: true,
+                                    pointStyle: "circle",
+                                    boxWidth: 7,
+                                    padding: 14,
+                                    font: { size: 11, weight: "600" }
+                                }
+                            },
+                            tooltip: {
+                                backgroundColor: "#111a2b",
+                                titleColor: "#f8fafc",
+                                bodyColor: "#cbd5e1",
+                                borderColor: "rgba(148,163,184,.16)",
+                                borderWidth: 1,
+                                padding: 12,
+                                cornerRadius: 8,
+                                callbacks: {
+                                    label: context => `${context.label}: ${context.parsed} files`
+                                }
+                            }
+                        }
+                    }
+                }
+            );
+
+        }
+
+
+        function renderDirectoryChart(directories) {
+
+            const labels = Object.keys(directories);
+            const values = Object.values(directories);
+            const maximumValue = Math.max(...values, 1);
+
+            if (directoryChart) {
+                directoryChart.destroy();
+            }
+
+            if (!labels.length) {
+                return;
+            }
+
+            const canvas = document.getElementById("directoryChart");
+            const context = canvas.getContext("2d");
+            const gradient = context.createLinearGradient(0, 0, 0, 220);
+            gradient.addColorStop(0, "#60a5fa");
+            gradient.addColorStop(1, "#2563eb");
+
+            directoryChart = new Chart(canvas, {
+                type: "bar",
+
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: "Source files",
+                        data: values,
+                        backgroundColor: gradient,
+                        borderColor: "#93c5fd",
+                        borderWidth: 1,
+                        borderRadius: 7,
+                        borderSkipped: false,
+                        barPercentage: 0.68,
+                        categoryPercentage: 0.78
+                    }]
+                },
+
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 700,
+                        easing: "easeOutQuart"
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            backgroundColor: "#111827",
+                            titleColor: "#f8fafc",
+                            bodyColor: "#cbd5e1",
+                            borderColor: "#3b82f6",
+                            borderWidth: 1,
+                            padding: 12,
+                            cornerRadius: 8,
+                            displayColors: false,
+                            callbacks: {
+                                label: tooltipContext => `${tooltipContext.parsed.y} files`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            border: { display: false },
+                            ticks: {
+                                color: "#cbd5e1",
+                                font: { size: 12, weight: "600" },
+                                maxRotation: 0,
+                                autoSkip: false
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            suggestedMax: maximumValue + Math.max(1, Math.ceil(maximumValue * 0.12)),
+                            grace: "8%",
+                            grid: {
+                                color: "rgba(148,163,184,.12)",
+                                drawTicks: false
+                            },
+                            border: { display: false },
+                            ticks: {
+                                color: "#9ca3af",
+                                precision: 0,
+                                padding: 10,
+                                stepSize: maximumValue <= 10 ? 1 : undefined
+                            }
+                        }
+                    }
+                },
+                plugins: [{
+                    id: "directoryValueLabels",
+                    afterDatasetsDraw(chart) {
+                        const { ctx } = chart;
+                        ctx.save();
+                        ctx.fillStyle = "#e5e7eb";
+                        ctx.font = "600 12px Inter, Arial, sans-serif";
+                        ctx.textAlign = "center";
+                        ctx.textBaseline = "bottom";
+
+                        chart.getDatasetMeta(0).data.forEach((bar, index) => {
+                            const value = chart.data.datasets[0].data[index];
+                            ctx.fillText(value, bar.x, Math.max(chart.chartArea.top + 14, bar.y - 8));
+                        });
+                        ctx.restore();
+                    }
+                }]
+            });
+
+        }
+
+
+        // --------------------------------------------------
+        // GRAPH CANVAS SIZE
+        // --------------------------------------------------
+
+        function resizeGraphCanvas(containerId, nodeCount) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            const count = Math.max(1, nodeCount || 1);
+            const calculatedHeight = count <= 8
+                ? 480
+                : count <= 25
+                    ? 620
+                    : count <= 60
+                        ? 780
+                        : count <= 120
+                            ? 980
+                            : 1200;
+
+            const viewportHeight = window.innerHeight;
+            const responsiveHeight = Math.max(
+                480,
+                Math.min(calculatedHeight, viewportHeight > 900 ? 1200 : 900)
+            );
+
+            container.style.height = `${responsiveHeight}px`;
+            container.style.minHeight = `${responsiveHeight}px`;
+
+            if (containerId === "dependencyGraph" && dependencyNetwork) {
+                dependencyNetwork.setSize("100%", `${responsiveHeight}px`);
+                dependencyNetwork.fit({ animation: false });
+            } else if (containerId === "architectureGraph" && architectureNetwork) {
+                architectureNetwork.setSize("100%", `${responsiveHeight}px`);
+                architectureNetwork.fit({ animation: false });
+            }
+        }
+
+        window.addEventListener("resize", () => {
+            resizeGraphCanvas("architectureGraph", architectureNetwork?.body?.data?.nodes?.length || 1);
+            resizeGraphCanvas("dependencyGraph", dependencyNetwork?.body?.data?.nodes?.length || 1);
+        });
+
+
+        // --------------------------------------------------
+        // ARCHITECTURE GRAPH
+        // --------------------------------------------------
+
+        function renderArchitectureGraph(directories) {
+
+            const container =
+                document.getElementById("architectureGraph");
+
+            if (architectureNetwork) {
+                architectureNetwork.destroy();
+                architectureNetwork = null;
+            }
+
+            const names = Object.keys(directories || {});
+
+            if (!names.length) {
+                container.textContent = "No directory information available.";
+                return;
+            }
+
+            const nodes = new vis.DataSet([
+                {
+                    id: "repository",
+                    label: "Repository",
+                    title: "Repository root",
+                    shape: "hexagon",
+                    color: {
+                        background: "#5b21b6",
+                        border: "#a78bfa",
+                        highlight: {
+                            background: "#7c3aed",
+                            border: "#ddd6fe"
+                        }
+                    },
+                    font: {
+                        color: "#ffffff",
+                        size: 17,
+                        bold: true,
+                        face: "Inter, Arial, sans-serif",
+                        strokeWidth: 3,
+                        strokeColor: "#08101f"
+                    }
+                },
+                ...names.map((name, index) => ({
+                    id: `directory-${index + 1}`,
+                    label: `${name}\n${directories[name]} files`,
+                    title: `${name}: ${directories[name]} source and content files`,
+                    group: "directory",
+                    shape: "box",
+                    size: 26,
+                    color: {
+                        background: index % 3 === 0 ? "#1d4ed8" : index % 3 === 1 ? "#0f766e" : "#4338ca",
+                        border: "#93c5fd",
+                        highlight: {
+                            background: "#2563eb",
+                            border: "#e0f2fe"
+                        }
+                    },
+                    font: {
+                        color: "#ffffff",
+                        size: 14,
+                        bold: true,
+                        face: "Inter, Arial, sans-serif",
+                        strokeWidth: 3,
+                        strokeColor: "#08101f"
+                    },
+                    margin: 16,
+                    widthConstraint: {
+                        minimum: 150,
+                        maximum: 210
+                    }
+                }))
+            ]);
+
+            const edges = new vis.DataSet(
+                names.map((name, index) => ({
+                    id: `edge-${index + 1}`,
+                    from: "repository",
+                    to: `directory-${index + 1}`,
+                    arrows: "to"
+                }))
+            );
+
+            resizeGraphCanvas("architectureGraph", names.length + 1);
+
+            architectureNetwork = new vis.Network(
+                container,
+                { nodes, edges },
+                {
+                    nodes: {
+                        shape: "box",
+                        color: {
+                            background: "#1e3a8a",
+                            border: "#60a5fa"
+                        },
+                        font: {
+                            color: "#ffffff",
+                            size: 13
+                        },
+                        margin: 12
+                    },
+                    edges: {
+                        color: { color: "#64748b", highlight: "#38bdf8" },
+                        arrows: "to",
+                        smooth: { type: "cubicBezier", roundness: 0.42 },
+                        width: 1.5,
+                        selectionWidth: 3
+                    },
+                    physics: {
+                        enabled: true,
+                        stabilization: { enabled: true, iterations: 300, fit: true },
+                        barnesHut: {
+                            gravitationalConstant: -2600,
+                            centralGravity: 0.14,
+                            springLength: 260,
+                            springConstant: 0.018,
+                            damping: 0.42
+                        }
+                    },
+                    interaction: {
+                        hover: true,
+                        dragNodes: true,
+                        dragView: true,
+                        zoomView: false,
+                        navigationButtons: false,
+                        tooltipDelay: 100
+                    }
+                }
+            );
+
+        }
+
+
+        // --------------------------------------------------
+        // INDEX DEPENDENCIES
+        // --------------------------------------------------
+
+        async function indexDependencies() {
+
+            try {
+
+                const repositoryId = getRepositoryId();
+
+                showOutput(
+                    "dependencyStatus",
+                    "Indexing repository dependencies...",
+                    "loading"
+                );
+
+                const data = await jsonPost(
+                    `/repositories/${encodeURIComponent(repositoryId)}/dependencies/index`
+                );
+
+                showOutput(
+                    "dependencyStatus",
+                    {
+                        action: data.action || "index",
+                        repository_id: data.repository_id,
+                        total_files: data.total_files,
+                        total_symbols: data.total_symbols,
+                        total_calls: data.total_calls,
+                        index_status: data.index_status || data.status,
+                        message: data.message || "Dependency indexing completed. Click Load Dependency Graph to view it."
+                    },
+                    "success-text"
+                );
+
+            } catch (error) {
+
+                showOutput(
+                    "dependencyStatus",
+                    error.message,
+                    "error"
+                );
+
+            }
+
+        }
+
+
+        // --------------------------------------------------
+        // LOAD NEO4J DEPENDENCY GRAPH
+        // --------------------------------------------------
+
+        async function loadDependencyGraph() {
+
+            try {
+
+                const repositoryId = getRepositoryId();
+
+                showOutput(
+                    "dependencyStatus",
+                    "Loading Neo4j dependency graph...",
+                    "loading"
+                );
+
+                const data = await apiRequest(
+                    `/dashboard/dependencies/${encodeURIComponent(repositoryId)}`
+                );
+
+                drawDependencyGraph(data);
+
+                document.getElementById("totalNodes").textContent =
+                    data.total_nodes ?? data.nodes?.length ?? 0;
+
+                document.getElementById("totalEdges").textContent =
+                    data.total_edges ?? data.edges?.length ?? 0;
+
+                showOutput(
+                    "dependencyStatus",
+                    {
+                        action: "load",
+                        repository_id: data.repository_id,
+                        total_nodes: data.total_nodes,
+                        total_edges: data.total_edges,
+                        graph_status: data.status || "neo4j",
+                        message: data.status === "static_ast"
+                            ? "Dependency graph generated from Python AST analysis"
+                            : "Dependency graph loaded successfully"
+                    },
+                    "success-text"
+                );
+
+            } catch (error) {
+
+                showOutput(
+                    "dependencyStatus",
+                    error.message,
+                    "error"
+                );
+
+            }
+
+        }
+
+
+        // --------------------------------------------------
+        // DRAW DEPENDENCY GRAPH
+        // --------------------------------------------------
+
+        function drawDependencyGraph(graphData) {
+
+            const container =
+                document.getElementById("dependencyGraph");
+
+            if (dependencyNetwork) {
+                dependencyNetwork.destroy();
+                dependencyNetwork = null;
+            }
+
+            const graphNodes = graphData.nodes || [];
+            const graphEdges = graphData.edges || [];
+
+            if (!graphNodes.length) {
+
+                container.textContent =
+                    "No dependency nodes found. Index dependencies first.";
+
+                return;
+            }
+
+            const nodes = new vis.DataSet(
+
+                graphNodes.map(node => {
+
+                    let color = "#2563eb";
+                    let size = 18;
+                    let shape = "dot";
+                    let border = "#94a3b8";
+
+                    if (node.group === "Repository") {
+                        color = "#ef4444";
+                        border = "#fecaca";
+                        size = 38;
+                        shape = "hexagon";
+                    } else if (node.group === "File") {
+                        color = "#0ea5a8";
+                        border = "#67e8f9";
+                        size = 24;
+                        shape = "diamond";
+                    } else if (node.group === "Symbol") {
+                        color = "#7c83ff";
+                        border = "#c7d2fe";
+                        size = 16;
+                        shape = "dot";
+                    }
+
+                    const fullName = node.label || node.id;
+                    const label = node.group === "File"
+                        ? fullName.split("/").pop()
+                        : fullName.length > 24
+                            ? `${fullName.slice(0, 21)}…`
+                            : fullName;
+
+                    return {
+
+                        id: node.id,
+                        label: label,
+                        title: node.group === "Symbol"
+                            ? `${fullName}\n${node.title || "Type: symbol"}`
+                            : `${node.group || "Node"}: ${fullName}${node.title ? `\n${node.title}` : ""}`,
+                        group: node.group,
+                        shape: shape,
+                        size: size,
+
+                        color: {
+                            background: color,
+                            border: border,
+
+                            highlight: {
+                                background: "#f59e0b",
+                                border: "#ffffff"
+                            }
+                        },
+
+                        font: {
+                            color: "#ffffff",
+                            size: node.group === "Repository" ? 18 : node.group === "File" ? 14 : 13,
+                            face: "Inter, Arial, sans-serif",
+                            strokeWidth: 3,
+                            strokeColor: "#08101f"
+                        }
+
+                    };
+
+                })
+
+            );
+
+
+            const edges = new vis.DataSet(
+
+                graphEdges.map(edge => {
+
+                    let color = "#64748b";
+
+                    if (edge.label === "CONTAINS") {
+                        color = "#38bdf8";
+                    } else if (edge.label === "DEFINES") {
+                        color = "#34d399";
+                    } else if (edge.label === "CALLS") {
+                        color = "#c084fc";
+                    }
+
+                    return {
+
+                        from: edge.from,
+
+                        to: edge.to,
+
+                        label: "",
+
+                        title: edge.label || "relationship",
+
+                        arrows: "to",
+
+                        color: {
+                            color: color,
+                            highlight: "#fbbf24"
+                        },
+
+                        font: {
+                            color: "#d1d5db",
+                            size: 11,
+                            align: "middle",
+                            strokeWidth: 3,
+                            strokeColor: "#0b1120"
+                        }
+
+                    };
+
+                })
+
+            );
+
+
+            resizeGraphCanvas("dependencyGraph", graphNodes.length);
+
+            dependencyNetwork = new vis.Network(
+                container,
+                {
+                    nodes: nodes,
+                    edges: edges
+                },
+                {
+                    autoResize: true,
+
+                    interaction: {
+                        hover: true,
+                        navigationButtons: false,
+                        zoomView: false,
+                        dragView: true,
+                        dragNodes: true,
+                        keyboard: false,
+                        tooltipDelay: 100
+                    },
+
+                    nodes: {
+                        shape: "dot",
+                        borderWidth: 2,
+                        borderWidthSelected: 3,
+                        font: {
+                            color: "#ffffff",
+                            face: "Inter, Arial, sans-serif",
+                            strokeWidth: 3,
+                            strokeColor: "#08101f"
+                        }
+                    },
+
+                    edges: {
+                        arrows: "to",
+                        smooth: { type: "cubicBezier", roundness: 0.42 },
+                        width: 1.5,
+                        selectionWidth: 3
+                    },
+                    physics: {
+                        enabled: true,
+                        stabilization: {
+                            enabled: true,
+                            iterations: 700,
+                            fit: true,
+                            updateInterval: 50
+                        },
+                        barnesHut: {
+                            gravitationalConstant: -6500,
+                            centralGravity: 0.08,
+                            springLength: 380,
+                            springConstant: 0.012,
+                            damping: 0.45,
+                            avoidOverlap: 1
+                        }
+                    }
+                }
+            );
+
+        }
+
+
+        // --------------------------------------------------
+        // AI REPOSITORY INVESTIGATION
+        // --------------------------------------------------
+
+        async function investigateRepository() {
+
+            try {
+
+                const repositoryId = getRepositoryId();
+
+                const question =
+                    document.getElementById("agentQuestion").value.trim();
+
+                if (!question) {
+                    throw new Error(
+                        "Please enter an investigation question."
+                    );
+                }
+
+                showOutput(
+                    "agentOutput",
+                    "AI agent is investigating the repository...",
+                    "loading"
+                );
+
+                const data = await jsonPost(
+                    `/repositories/${encodeURIComponent(repositoryId)}/agent/investigate`,
+                    {
+                        question: question
+                    }
+                );
+
+                showAgentReport(data);
+
+            } catch (error) {
+
+                showOutput(
+                    "agentOutput",
+                    error.message,
+                    "error"
+                );
+
+            }
+
+        }
+
+
+        // --------------------------------------------------
+        // ISOLATED TEST EXECUTION
+        // --------------------------------------------------
+
+        async function runRepositoryTests() {
+
+            try {
+
+                const repositoryId = getRepositoryId();
+
+                showOutput(
+                    "testOutput",
+                    "Starting isolated test execution...",
+                    "loading"
+                );
+
+                const data = await jsonPost(
+                    `/repositories/${encodeURIComponent(repositoryId)}/agent/run-tests`
+                );
+
+                showOutput(
+                    "testOutput",
+                    data,
+                    "success-text"
+                );
+
+            } catch (error) {
+
+                showOutput(
+                    "testOutput",
+                    error.message,
+                    "error"
+                );
+
+            }
+
+        }
+
+
+        // --------------------------------------------------
+        // REFRESH DASHBOARD
+        // --------------------------------------------------
+
+        async function refreshDashboard() {
+
+            if (!currentRepositoryId) {
+                clearRepositorySession();
+                return;
+            }
+
+            try {
+
+                await loadRepository();
+                await loadDependencyGraph();
+
+            } catch (error) {
+
+                console.error("Dashboard refresh error:", error);
+
+            }
+
+        }
+
+
+        // --------------------------------------------------
+        // CLEAR PREVIOUS REPOSITORY CONNECTION ON PAGE LOAD
+        // --------------------------------------------------
+
+        function clearRepositorySession() {
+
+            currentRepositoryId = null;
+
+            localStorage.removeItem("codemind_repository_id");
+            localStorage.removeItem("codemind_github_url");
+
+            document.getElementById("githubUrl").value = "";
+
+            document.getElementById("totalFiles").textContent = "0";
+            document.getElementById("totalLanguages").textContent = "0";
+            document.getElementById("totalNodes").textContent = "0";
+            document.getElementById("totalEdges").textContent = "0";
+
+            renderFileList([]);
+
+            if (architectureNetwork) {
+                architectureNetwork.destroy();
+                architectureNetwork = null;
+            }
+
+            if (dependencyNetwork) {
+                dependencyNetwork.destroy();
+                dependencyNetwork = null;
+            }
+
+            document.getElementById("architectureGraph").textContent =
+                "Connect a repository to visualize its architecture.";
+
+            document.getElementById("dependencyGraph").textContent =
+                "Connect a repository to visualize dependencies.";
+
+            showOutput(
+                "connectionStatus",
+                "No repository connected. Enter a GitHub repository URL.",
+                "muted"
+            );
+        }
+
+
+        window.addEventListener("DOMContentLoaded", () => {
+
+            bindWorkspaceSearch();
+            clearRepositorySession();
+
+        });
+
+
+        // --------------------------------------------------
+        // SCROLLING AND SEARCH BEHAVIOR
+        // --------------------------------------------------
+
+        function scrollToSection(elementId) {
+            const element = document.getElementById(elementId);
+            if (!element) {
+                return;
+            }
+
+            element.scrollIntoView({
+                behavior: "smooth",
+                block: "center"
+            });
+
+            if (elementId === "agentQuestion" || elementId === "githubUrl") {
+                element.focus();
+            }
+        }
+
+
+        function bindWorkspaceSearch() {
+            const search = document.getElementById("workspaceSearch");
+            if (!search) {
+                return;
+            }
+
+            search.addEventListener("keydown", event => {
+                if (event.key === "Enter") {
+                    const question = search.value.trim();
+                    if (!question) {
+                        return;
+                    }
+
+                    document.getElementById("agentQuestion").value = question;
+                    scrollToSection("agentOutput");
+                    investigateRepository();
+                }
+
+                if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+                    event.preventDefault();
+                    search.focus();
+                }
+            });
+
+            document.addEventListener("keydown", event => {
+                if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+                    event.preventDefault();
+                    search.focus();
+                }
+            });
+        }
+
+
+        function escapeHtml(value) {
+            return String(value)
+                .replaceAll("&", "&amp;")
+                .replaceAll("<", "&lt;")
+                .replaceAll(">", "&gt;")
+                .replaceAll('"', "&quot;");
+        }
+
+
+        function renderInlineMarkdown(value) {
+            let text = escapeHtml(value);
+            text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
+            text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+            return text;
+        }
+
+
+        function renderMarkdown(markdown) {
+            const lines = String(markdown).replace(/\r/g, "").split("\n");
+            const html = [];
+            let inList = false;
+            let tableRows = [];
+
+            const closeList = () => {
+                if (inList) {
+                    html.push("</ul>");
+                    inList = false;
+                }
+            };
+
+            for (let index = 0; index < lines.length; index++) {
+                const line = lines[index].trim();
+
+                if (!line) {
+                    closeList();
+                    continue;
+                }
+
+                if (line.startsWith("# ")) {
+                    closeList();
+                    html.push(`<h1>${renderInlineMarkdown(line.slice(2))}</h1>`);
+                } else if (line.startsWith("## ")) {
+                    closeList();
+                    html.push(`<h2>${renderInlineMarkdown(line.slice(3))}</h2>`);
+                } else if (line.startsWith("|")) {
+                    closeList();
+                    tableRows.push(line);
+
+                    if (index + 1 >= lines.length || !lines[index + 1].trim().startsWith("|")) {
+                        const rows = tableRows.filter(row => !/^\|[-\s|]+\|$/.test(row));
+                        if (rows.length) {
+                            html.push('<table>');
+                            rows.forEach((row, rowIndex) => {
+                                const cells = row.slice(1, -1).split('|').map(cell => renderInlineMarkdown(cell.trim()));
+                                const tag = rowIndex === 0 ? 'th' : 'td';
+                                html.push(`<tr>${cells.map(cell => `<${tag}>${cell}</${tag}>`).join("")}</tr>`);
+                            });
+                            html.push('</table>');
+                        }
+                        tableRows = [];
+                    }
+                } else if (/^[-*]\s+/.test(line)) {
+                    if (!inList) {
+                        html.push("<ul>");
+                        inList = true;
+                    }
+                    html.push(`<li>${renderInlineMarkdown(line.replace(/^[-*]\s+/, ""))}</li>`);
+                } else {
+                    closeList();
+                    html.push(`<p>${renderInlineMarkdown(line)}</p>`);
+                }
+            }
+
+            closeList();
+            return html.join("");
+        }
+
+
+        function showAgentReport(data) {
+            const element = document.getElementById("agentOutput");
+            element.replaceChildren();
+
+            const report = document.createElement("div");
+            report.className = "agent-report";
+
+            const result = typeof data === "object" ? data.result : data;
+            report.innerHTML = renderMarkdown(result || "No investigation result was returned.");
+            element.appendChild(report);
+
+            if (data && typeof data === "object" && data.files_inspected?.length) {
+                const sources = document.createElement("p");
+                sources.innerHTML = `<strong>Files inspected:</strong> ${data.files_inspected.map(file => `<code>${escapeHtml(file)}</code>`).join(", ")}`;
+                element.appendChild(sources);
+            }
+
+            if (data && typeof data === "object" && data.errors?.length) {
+                const errors = document.createElement("p");
+                errors.className = "error";
+                errors.textContent = `Investigation errors: ${data.errors.join("; ")}`;
+                element.appendChild(errors);
+            }
+        }
+
+
+        function fitDependencyGraph() {
+            if (dependencyNetwork) {
+                dependencyNetwork.fit({
+                    animation: {
+                        duration: 500,
+                        easingFunction: "easeInOutQuad"
+                    }
+                });
+            }
+        }
+
+
+        // --------------------------------------------------
+        // INITIALIZATION ON PAGE LOAD
+        // --------------------------------------------------
+
+        window.addEventListener("DOMContentLoaded", () => {
+
+            bindWorkspaceSearch();
+            clearRepositorySession();
+
+        });
+
+
+    </script>
+
+</body>
+
+</html>
