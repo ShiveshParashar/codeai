@@ -219,6 +219,51 @@
             min-height: 620px;
         }
 
+        #relationDiagram {
+            height: 520px;
+            min-height: 520px;
+            margin-top: 14px;
+            overflow: hidden;
+            border-radius: 14px;
+            border: 1px solid rgba(116, 139, 180, .16);
+            background:
+                radial-gradient(circle at 50% 45%, rgba(124, 131, 255, 0.12), transparent 38%),
+                linear-gradient(rgba(148,163,184,.032) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148,163,184,.032) 1px, transparent 1px),
+                var(--surface-1);
+            background-size: auto, 28px 28px, 28px 28px, auto;
+        }
+
+        .relation-diagram-panel {
+            display: none;
+            margin-top: 18px;
+            padding: 16px;
+            border: 1px solid rgba(116, 139, 180, .16);
+            border-radius: 14px;
+            background: rgba(7, 11, 20, 0.58);
+        }
+
+        .relation-diagram-panel.active {
+            display: block;
+        }
+
+        .relation-diagram-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .relation-diagram-header h3 {
+            margin: 0;
+            font-size: 16px;
+        }
+
+        .relation-diagram-header small {
+            color: #aebbd1;
+        }
+
         .file-list {
             max-height: 300px;
             overflow-y: auto;
@@ -515,176 +560,731 @@
             min-height: 620px;
         }
 
-        .codemind-workspace .visual-grid {
-            grid-template-columns: 1fr;
+        #relationDiagram {
+            height: 520px;
+            min-height: 520px;
+            margin-top: 14px;
+            overflow: hidden;
+            border-radius: 14px;
+            border: 1px solid rgba(116, 139, 180, .16);
+            background:
+                radial-gradient(circle at 50% 45%, rgba(124, 131, 255, 0.12), transparent 38%),
+                linear-gradient(rgba(148,163,184,.032) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148,163,184,.032) 1px, transparent 1px),
+                var(--surface-1);
+            background-size: auto, 28px 28px, 28px 28px, auto;
         }
 
-        .codemind-workspace .chart-container {
-            height: 220px;
+        .relation-diagram-panel {
+            display: none;
+            margin-top: 18px;
+            padding: 16px;
+            border: 1px solid rgba(116, 139, 180, .16);
+            border-radius: 14px;
+            background: rgba(7, 11, 20, 0.58);
         }
 
-        footer {
-            text-align: center;
-            color: #6b7280;
-            padding: 25px;
-            font-size: 12px;
+        .relation-diagram-panel.active {
+            display: block;
         }
 
-        .agent-report {
-            font-family: Inter, Arial, sans-serif;
-            color: #dbe4f5;
-            line-height: 1.65;
+        .relation-diagram-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
         }
 
-        .agent-report h1 {
-            font-size: 20px;
-            margin: 4px 0 14px;
-            color: #f8fafc;
+        .relation-diagram-header h3 {
+            margin: 0;
+            font-size: 16px;
         }
 
-        .agent-report h2 {
-            font-size: 15px;
-            margin: 18px 0 8px;
-            color: #93c5fd;
+        .relation-diagram-header small {
+            color: #aebbd1;
         }
 
-        .agent-report p {
-            margin: 6px 0;
+        .file-list {
+            max-height: 300px;
+            overflow-y: auto;
         }
 
-        .agent-report ul,
-        .agent-report ol {
-            margin: 8px 0 8px 22px;
+        .file-item {
+            padding: 11px;
+            border-bottom: 1px solid #263244;
+            font-size: 13px;
+            color: #d1d5db;
+            overflow-wrap: anywhere;
         }
 
-        .agent-report table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 10px 0;
-            font-size: 12px;
+        .file-item:last-child {
+            border-bottom: none;
         }
 
-        .agent-report th,
-        .agent-report td {
-            border: 1px solid rgba(116, 139, 180, .18);
-            padding: 8px;
-            text-align: left;
-            vertical-align: top;
+        .file-item:hover {
+            background: #1f2937;
         }
 
-        .agent-report th {
-            background: rgba(96, 165, 250, .08);
-            color: #bfdbfe;
-        }
-
-        .agent-report code {
-            color: #c4b5fd;
-            background: rgba(139, 92, 246, .08);
-            border-radius: 4px;
-            padding: 1px 4px;
-        }
-
-        .dependency-legend {
-            border-radius: 12px;
-            background: rgba(7, 11, 20, 0.68);
+        .action-buttons {
             display: flex;
             flex-wrap: wrap;
-            gap: 10px 16px;
+            gap: 10px;
+        }
+
+        .dependency-search {
+            display: flex;
+            flex-wrap: wrap;
             align-items: center;
+            gap: 8px;
             margin: 0 0 12px;
+        }
+
+        .dependency-search input {
+            min-width: 260px;
+            flex: 1 1 320px;
+            border: 1px solid rgba(116, 139, 180, .22);
+            border-radius: 10px;
+            background: rgba(7, 11, 20, 0.82);
+            color: #e8eef8;
             padding: 10px 12px;
-            border: 1px solid rgba(116,139,180,.12);
-            color: #aebbd1;
+            outline: none;
+        }
+
+        .dependency-search input:focus {
+            border-color: #60a5fa;
+            box-shadow: 0 0 0 3px rgba(96, 165, 250, .10);
+        }
+
+        .dependency-search small {
+            color: #8fa1bc;
+        }
+
+        .output {
+            border-radius: 12px;
+            background: rgba(7, 11, 20, 0.72);
+            border-color: var(--border);
+            margin-top: 18px;
+            padding: 16px;
+            min-height: 70px;
+            max-height: 450px;
+            overflow: auto;
+        }
+
+        .output pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #d1d5db;
+        }
+
+        .muted {
+            color: #9ca3af;
+            font-size: 13px;
+        }
+
+        .error {
+            color: #f87171;
+        }
+
+        .success-text {
+            color: #34d399;
+        }
+
+        .loading {
+            color: #fbbf24;
+        }
+
+        body.codemind-workspace {
+            overflow-x: hidden;
+            background:
+                radial-gradient(circle at 78% 8%, rgba(124, 131, 255, 0.10), transparent 24%),
+                radial-gradient(circle at 15% 85%, rgba(34, 211, 238, 0.055), transparent 22%),
+                var(--surface-0);
+        }
+
+        .codemind-sidebar {
+            position: fixed;
+            z-index: 40;
+            inset: 0 auto 0 0;
+            width: 68px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            padding: 14px 8px;
+            background: rgba(7, 11, 20, 0.96);
+            border-right: 1px solid rgba(116, 139, 180, .12);
+            overflow-y: auto;
+            height: calc(100vh - 0px);
+        }
+
+        .codemind-logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 14px;
+            display: grid;
+            place-items: center;
+            margin-bottom: 18px;
+            color: white;
+            font-weight: 800;
+            background: linear-gradient(145deg, #7c83ff, #9b87f5);
+            box-shadow: 0 12px 32px rgba(124, 131, 255, 0.24);
+        }
+
+        .nav-button {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            display: grid;
+            place-items: center;
+            color: #7f8da5;
+            background: transparent;
+            border: 1px solid transparent;
+            font-size: 18px;
+            padding: 0;
+            transition: 180ms ease;
+        }
+
+        .nav-button:hover,
+        .nav-button.active {
+            background: rgba(124, 131, 255, 0.12);
+            border-color: rgba(124, 131, 255, 0.26);
+        }
+
+        .codemind-workspace header {
+            position: fixed;
+            z-index: 30;
+            left: 68px;
+            right: 0;
+            top: 0;
+            height: 68px;
+            padding: 13px 24px;
+            background: rgba(7, 11, 20, 0.88);
+            border-bottom: 1px solid rgba(116, 139, 180, .12);
+            backdrop-filter: blur(18px);
+        }
+
+        .codemind-workspace header h1 {
+            font-size: 18px;
+        }
+
+        .codemind-workspace header p {
+            margin-top: 2px;
             font-size: 11px;
         }
 
-        .dependency-legend span {
-            display: inline-flex;
+        .codemind-workspace .status {
+            display: none;
+        }
+
+        .codemind-search {
+            position: fixed;
+            z-index: 35;
+            left: 92px;
+            right: 24px;
+            top: 82px;
+            height: 44px;
+            display: flex;
             align-items: center;
-            gap: 7px;
+            gap: 10px;
+            padding: 0 14px;
+            border-radius: 12px;
+            color: #7f8da5;
+            background: rgba(17, 26, 43, 0.88);
+            border: 1px solid rgba(116, 139, 180, .12);
+            backdrop-filter: blur(14px);
         }
 
-        .legend-dot {
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            display: inline-block;
-            box-shadow: 0 0 10px currentColor;
+        .codemind-search input {
+            flex: 1;
+            border: 0;
+            background: transparent;
+            padding: 8px;
+            color: #dbe4f5;
         }
 
-        .repository-dot { background: #ef4444; color: #ef4444; }
-        .file-dot { background: #14b8a6; color: #14b8a6; }
-        .symbol-dot { background: #8b5cf6; color: #8b5cf6; }
-
-        .legend-line {
-            width: 20px;
-            height: 2px;
-            display: inline-block;
+        .keyboard-key {
+            font-size: 11px;
+            border-radius: 5px;
+            padding: 4px 7px;
+            color: #75839b;
+            border: 1px solid rgba(116, 139, 180, .16);
         }
 
-        .contains-line { background: #38bdf8; }
-        .defines-line { background: #34d399; }
-        .calls-line { background: #c084fc; }
-
-        @media (max-width: 1100px) {
-            .codemind-workspace .container {
-                grid-template-columns: 260px minmax(420px, 1fr);
-            }
-
-            .codemind-workspace .grid {
-                grid-template-columns: 1fr;
-            }
+        .codemind-workspace .container {
+            max-width: none;
+            margin: 0;
+            padding: 142px 24px 40px 92px;
+            display: grid;
+            grid-template-columns: 300px minmax(520px, 1fr);
+            gap: 18px;
+            align-items: start;
         }
 
-        @media (max-width: 820px) {
-            .codemind-workspace header {
-                left: 58px;
-            }
-
-            .codemind-sidebar {
-                width: 58px;
-            }
-
-            .codemind-search {
-                left: 74px;
-                right: 12px;
-            }
-
-            .codemind-workspace .container {
-                grid-template-columns: 1fr;
-                padding: 142px 12px 30px 70px;
-            }
-
-            .workspace-left,
-            .workspace-main {
-                grid-column: 1;
-            }
-
-            .codemind-workspace .grid {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
-
-            #architectureGraph,
-            #dependencyGraph {
-                height: 560px;
-                min-height: 560px;
-            }
-
-            #dependencyGraph {
-                height: 620px;
-                min-height: 620px;
-            }
+        .workspace-left,
+        .workspace-main {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            min-width: 0;
         }
 
-        @media (max-width: 520px) {
-            .codemind-workspace .grid {
-                grid-template-columns: 1fr;
-            }
+        .workspace-left {
+            grid-column: 1;
+        }
 
-            #architectureGraph,
-            #dependencyGraph {
-                height: 360px;
-            }
+        .workspace-main {
+            grid-column: 2;
+        }
+
+        .codemind-workspace .section,
+        .codemind-workspace .grid {
+            margin: 0;
+        }
+
+        .codemind-workspace .section {
+            border-radius: 16px;
+            background: linear-gradient(145deg, rgba(17, 26, 43, 0.92), rgba(12, 19, 34, 0.92));
+            border: 1px solid rgba(116, 139, 180, .12);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
+        }
+
+        .codemind-workspace .section h2 {
+            font-size: 15px;
+            margin-bottom: 12px;
+        }
+
+        .codemind-workspace .section-description {
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .codemind-workspace .grid {
+            position: static;
+            width: 100%;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+
+        .codemind-workspace .metric {
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: linear-gradient(145deg, rgba(17, 26, 43, 0.96), rgba(10, 16, 29, 0.96));
+            padding: 12px;
+        }
+
+        .codemind-workspace .metric-label {
+            font-size: 10px;
+        }
+
+        .codemind-workspace .metric-value {
+            font-size: 18px;
+            margin-top: 5px;
+        }
+
+        #architectureGraph,
+        #dependencyGraph {
+            border-radius: 14px;
+            border-color: var(--border);
+            background:
+                radial-gradient(circle at 50% 45%, rgba(124, 131, 255, 0.12), transparent 38%),
+                linear-gradient(rgba(148,163,184,.032) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148,163,184,.032) 1px, transparent 1px),
+                var(--surface-1);
+            background-size: auto, 28px 28px, 28px 28px, auto;
+        }
+
+        #dependencyGraph {
+            height: 620px;
+            min-height: 620px;
+        }
+
+        #relationDiagram {
+            height: 520px;
+            min-height: 520px;
+            margin-top: 14px;
+            overflow: hidden;
+            border-radius: 14px;
+            border: 1px solid rgba(116, 139, 180, .16);
+            background:
+                radial-gradient(circle at 50% 45%, rgba(124, 131, 255, 0.12), transparent 38%),
+                linear-gradient(rgba(148,163,184,.032) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148,163,184,.032) 1px, transparent 1px),
+                var(--surface-1);
+            background-size: auto, 28px 28px, 28px 28px, auto;
+        }
+
+        .relation-diagram-panel {
+            display: none;
+            margin-top: 18px;
+            padding: 16px;
+            border: 1px solid rgba(116, 139, 180, .16);
+            border-radius: 14px;
+            background: rgba(7, 11, 20, 0.58);
+        }
+
+        .relation-diagram-panel.active {
+            display: block;
+        }
+
+        .relation-diagram-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .relation-diagram-header h3 {
+            margin: 0;
+            font-size: 16px;
+        }
+
+        .relation-diagram-header small {
+            color: #aebbd1;
+        }
+
+        .file-list {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .file-item {
+            padding: 11px;
+            border-bottom: 1px solid #263244;
+            font-size: 13px;
+            color: #d1d5db;
+            overflow-wrap: anywhere;
+        }
+
+        .file-item:last-child {
+            border-bottom: none;
+        }
+
+        .file-item:hover {
+            background: #1f2937;
+        }
+
+        .action-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .dependency-search {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin: 0 0 12px;
+        }
+
+        .dependency-search input {
+            min-width: 260px;
+            flex: 1 1 320px;
+            border: 1px solid rgba(116, 139, 180, .22);
+            border-radius: 10px;
+            background: rgba(7, 11, 20, 0.82);
+            color: #e8eef8;
+            padding: 10px 12px;
+            outline: none;
+        }
+
+        .dependency-search input:focus {
+            border-color: #60a5fa;
+            box-shadow: 0 0 0 3px rgba(96, 165, 250, .10);
+        }
+
+        .dependency-search small {
+            color: #8fa1bc;
+        }
+
+        .output {
+            border-radius: 12px;
+            background: rgba(7, 11, 20, 0.72);
+            border-color: var(--border);
+            margin-top: 18px;
+            padding: 16px;
+            min-height: 70px;
+            max-height: 450px;
+            overflow: auto;
+        }
+
+        .output pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #d1d5db;
+        }
+
+        .muted {
+            color: #9ca3af;
+            font-size: 13px;
+        }
+
+        .error {
+            color: #f87171;
+        }
+
+        .success-text {
+            color: #34d399;
+        }
+
+        .loading {
+            color: #fbbf24;
+        }
+
+        body.codemind-workspace {
+            overflow-x: hidden;
+            background:
+                radial-gradient(circle at 78% 8%, rgba(124, 131, 255, 0.10), transparent 24%),
+                radial-gradient(circle at 15% 85%, rgba(34, 211, 238, 0.055), transparent 22%),
+                var(--surface-0);
+        }
+
+        .codemind-sidebar {
+            position: fixed;
+            z-index: 40;
+            inset: 0 auto 0 0;
+            width: 68px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            padding: 14px 8px;
+            background: rgba(7, 11, 20, 0.96);
+            border-right: 1px solid rgba(116, 139, 180, .12);
+            overflow-y: auto;
+            height: calc(100vh - 0px);
+        }
+
+        .codemind-logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 14px;
+            display: grid;
+            place-items: center;
+            margin-bottom: 18px;
+            color: white;
+            font-weight: 800;
+            background: linear-gradient(145deg, #7c83ff, #9b87f5);
+            box-shadow: 0 12px 32px rgba(124, 131, 255, 0.24);
+        }
+
+        .nav-button {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            display: grid;
+            place-items: center;
+            color: #7f8da5;
+            background: transparent;
+            border: 1px solid transparent;
+            font-size: 18px;
+            padding: 0;
+            transition: 180ms ease;
+        }
+
+        .nav-button:hover,
+        .nav-button.active {
+            background: rgba(124, 131, 255, 0.12);
+            border-color: rgba(124, 131, 255, 0.26);
+        }
+
+        .codemind-workspace header {
+            position: fixed;
+            z-index: 30;
+            left: 68px;
+            right: 0;
+            top: 0;
+            height: 68px;
+            padding: 13px 24px;
+            background: rgba(7, 11, 20, 0.88);
+            border-bottom: 1px solid rgba(116, 139, 180, .12);
+            backdrop-filter: blur(18px);
+        }
+
+        .codemind-workspace header h1 {
+            font-size: 18px;
+        }
+
+        .codemind-workspace header p {
+            margin-top: 2px;
+            font-size: 11px;
+        }
+
+        .codemind-workspace .status {
+            display: none;
+        }
+
+        .codemind-search {
+            position: fixed;
+            z-index: 35;
+            left: 92px;
+            right: 24px;
+            top: 82px;
+            height: 44px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 0 14px;
+            border-radius: 12px;
+            color: #7f8da5;
+            background: rgba(17, 26, 43, 0.88);
+            border: 1px solid rgba(116, 139, 180, .12);
+            backdrop-filter: blur(14px);
+        }
+
+        .codemind-search input {
+            flex: 1;
+            border: 0;
+            background: transparent;
+            padding: 8px;
+            color: #dbe4f5;
+        }
+
+        .keyboard-key {
+            font-size: 11px;
+            border-radius: 5px;
+            padding: 4px 7px;
+            color: #75839b;
+            border: 1px solid rgba(116, 139, 180, .16);
+        }
+
+        .codemind-workspace .container {
+            max-width: none;
+            margin: 0;
+            padding: 142px 24px 40px 92px;
+            display: grid;
+            grid-template-columns: 300px minmax(520px, 1fr);
+            gap: 18px;
+            align-items: start;
+        }
+
+        .workspace-left,
+        .workspace-main {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            min-width: 0;
+        }
+
+        .workspace-left {
+            grid-column: 1;
+        }
+
+        .workspace-main {
+            grid-column: 2;
+        }
+
+        .codemind-workspace .section,
+        .codemind-workspace .grid {
+            margin: 0;
+        }
+
+        .codemind-workspace .section {
+            border-radius: 16px;
+            background: linear-gradient(145deg, rgba(17, 26, 43, 0.92), rgba(12, 19, 34, 0.92));
+            border: 1px solid rgba(116, 139, 180, .12);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
+        }
+
+        .codemind-workspace .section h2 {
+            font-size: 15px;
+            margin-bottom: 12px;
+        }
+
+        .codemind-workspace .section-description {
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .codemind-workspace .grid {
+            position: static;
+            width: 100%;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+
+        .codemind-workspace .metric {
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: linear-gradient(145deg, rgba(17, 26, 43, 0.96), rgba(10, 16, 29, 0.96));
+            padding: 12px;
+        }
+
+        .codemind-workspace .metric-label {
+            font-size: 10px;
+        }
+
+        .codemind-workspace .metric-value {
+            font-size: 18px;
+            margin-top: 5px;
+        }
+
+        #architectureGraph,
+        #dependencyGraph {
+            border-radius: 14px;
+            border-color: var(--border);
+            background:
+                radial-gradient(circle at 50% 45%, rgba(124, 131, 255, 0.12), transparent 38%),
+                linear-gradient(rgba(148,163,184,.032) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148,163,184,.032) 1px, transparent 1px),
+                var(--surface-1);
+            background-size: auto, 28px 28px, 28px 28px, auto;
+        }
+
+        #dependencyGraph {
+            height: 620px;
+            min-height: 620px;
+        }
+
+        #relationDiagram {
+            height: 520px;
+            min-height: 520px;
+            margin-top: 14px;
+            overflow: hidden;
+            border-radius: 14px;
+            border: 1px solid rgba(116, 139, 180, .16);
+            background:
+                radial-gradient(circle at 50% 45%, rgba(124, 131, 255, 0.12), transparent 38%),
+                linear-gradient(rgba(148,163,184,.032) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148,163,184,.032) 1px, transparent 1px),
+                var(--surface-1);
+            background-size: auto, 28px 28px, 28px 28px, auto;
+        }
+
+        .relation-diagram-panel {
+            display: none;
+            margin-top: 18px;
+            padding: 16px;
+            border: 1px solid rgba(116, 139, 180, .16);
+            border-radius: 14px;
+            background: rgba(7, 11, 20, 0.58);
+        }
+
+        .relation-diagram-panel.active {
+            display: block;
+        }
+
+        .relation-diagram-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .relation-diagram-header h3 {
+            margin: 0;
+            font-size: 16px;
+        }
+
+        .relation-diagram-header small {
+            color: #aebbd1;
         }
 
         .status-card {
@@ -970,6 +1570,14 @@
 
                 <div id="dependencyGraph"></div>
 
+                <div id="relationDiagramPanel" class="relation-diagram-panel">
+                    <div class="relation-diagram-header">
+                        <h3>Repository-to-Target Relationship Path</h3>
+                        <small id="relationDiagramSummary">Waiting for a file or function filter</small>
+                    </div>
+                    <div id="relationDiagram"></div>
+                </div>
+
                 <div id="dependencyStatus" class="output">
                     <p class="muted">
                         Load the dependency graph to analyze repository relationships.
@@ -1039,6 +1647,7 @@
 
         let architectureNetwork = null;
         let dependencyNetwork = null;
+        let relationNetwork = null;
         let currentDependencyGraph = null;
 
         let currentRepositoryId = null;
@@ -2185,6 +2794,16 @@
                 dependencyNetwork = null;
             }
 
+            if (relationNetwork) {
+                relationNetwork.destroy();
+                relationNetwork = null;
+            }
+
+            const relationPanel = document.getElementById("relationDiagramPanel");
+            if (relationPanel) {
+                relationPanel.classList.remove("active");
+            }
+
             document.getElementById("architectureGraph").textContent =
                 "Connect a repository to visualize its architecture.";
 
@@ -2425,6 +3044,20 @@
                 input.value = "";
             }
 
+            if (relationNetwork) {
+                relationNetwork.destroy();
+                relationNetwork = null;
+            }
+
+            const panel = document.getElementById("relationDiagramPanel");
+            if (panel) {
+                panel.classList.remove("active");
+            }
+
+            document.getElementById("relationDiagram").textContent = "";
+            document.getElementById("relationDiagramSummary").textContent =
+                "Waiting for a file or function filter";
+
             if (currentDependencyGraph) {
                 drawDependencyGraph(currentDependencyGraph);
                 const nodeCount = currentDependencyGraph.total_nodes
@@ -2436,8 +3069,145 @@
         }
 
 
+        function getFileShape(fileName) {
+            const extension = fileName.split(".").pop()?.toLowerCase();
+
+            if (extension === "py") return "box";
+            if (["js", "jsx"].includes(extension)) return "diamond";
+            if (["ts", "tsx"].includes(extension)) return "triangle";
+            if (["html", "htm"].includes(extension)) return "star";
+            if (["css", "scss"].includes(extension)) return "square";
+            if (["json", "yaml", "yml"].includes(extension)) return "database";
+            if (["md", "txt"].includes(extension)) return "ellipse";
+            return "diamond";
+        }
+
+
+        function drawRelationDiagram(nodes, edges, summary) {
+            const panel = document.getElementById("relationDiagramPanel");
+            const container = document.getElementById("relationDiagram");
+
+            if (relationNetwork) {
+                relationNetwork.destroy();
+                relationNetwork = null;
+            }
+
+            panel.classList.add("active");
+            document.getElementById("relationDiagramSummary").textContent = summary;
+
+            const visNodes = new vis.DataSet(nodes.map(node => {
+                let shape = "dot";
+                let color = "#7c83ff";
+                let border = "#c7d2fe";
+                let size = 20;
+
+                if (node.group === "Repository") {
+                    shape = "hexagon";
+                    color = "#ef4444";
+                    border = "#fecaca";
+                    size = 42;
+                } else if (node.group === "File") {
+                    const fileName = String(node.label || "").split("/").pop();
+                    shape = getFileShape(fileName);
+                    color = node.isTarget ? "#f59e0b" : "#0ea5a8";
+                    border = node.isTarget ? "#fde68a" : "#67e8f9";
+                    size = node.isTarget ? 32 : 24;
+                } else {
+                    color = node.isTarget ? "#f59e0b" : "#8b5cf6";
+                    border = node.isTarget ? "#fde68a" : "#c4b5fd";
+                    size = node.isTarget ? 26 : 18;
+                }
+
+                const fullLabel = String(node.label || node.id);
+                const shortLabel = fullLabel.split("/").pop();
+
+                return {
+                    id: node.id,
+                    label: shortLabel.length > 28 ? `${shortLabel.slice(0, 25)}...` : shortLabel,
+                    title: `${node.group}: ${fullLabel}${node.title ? `\n${node.title}` : ""}`,
+                    shape,
+                    size,
+                    level: node.level,
+                    color: {
+                        background: color,
+                        border,
+                        highlight: { background: "#fbbf24", border: "#fff7d6" }
+                    },
+                    font: {
+                        color: "#ffffff",
+                        size: node.group === "Repository" ? 18 : 14,
+                        face: "Inter, Arial, sans-serif",
+                        strokeWidth: 3,
+                        strokeColor: "#08101f"
+                    }
+                };
+            }));
+
+            const visEdges = new vis.DataSet(edges.map(edge => {
+                const label = edge.label || "RELATED";
+                const colors = {
+                    CONTAINS: "#38bdf8",
+                    DEFINES: "#34d399",
+                    CALLS: "#c084fc"
+                };
+
+                return {
+                    from: edge.from,
+                    to: edge.to,
+                    label,
+                    title: `${label} relationship`,
+                    arrows: { to: { enabled: true, scaleFactor: 0.9 } },
+                    color: { color: colors[label] || "#94a3b8", highlight: "#fbbf24" },
+                    width: edge.isTarget ? 3 : 2,
+                    smooth: { type: "cubicBezier", forceDirection: "horizontal", roundness: 0.35 },
+                    font: {
+                        color: "#e8eef8",
+                        size: 12,
+                        align: "middle",
+                        background: "#0b1120",
+                        strokeWidth: 0
+                    }
+                };
+            }));
+
+            relationNetwork = new vis.Network(
+                container,
+                { nodes: visNodes, edges: visEdges },
+                {
+                    autoResize: true,
+                    interaction: {
+                        hover: true,
+                        navigationButtons: true,
+                        zoomView: true,
+                        dragView: true,
+                        dragNodes: true
+                    },
+                    layout: {
+                        hierarchical: {
+                            enabled: true,
+                            direction: "LR",
+                            sortMethod: "directed",
+                            levelSeparation: 260,
+                            nodeSpacing: 150,
+                            treeSpacing: 220
+                        }
+                    },
+                    physics: { enabled: false },
+                    nodes: { borderWidth: 2, borderWidthSelected: 4 },
+                    edges: { selectionWidth: 3 }
+                }
+            );
+
+            relationNetwork.once("stabilizationIterationsDone", () => {
+                relationNetwork.fit({ animation: true });
+            });
+        }
+
+
         function filterDependencyGraph() {
             if (!currentDependencyGraph) {
+                document.getElementById("dependencyFilterSummary").textContent =
+                    "Load dependencies before filtering";
                 return;
             }
 
@@ -2454,71 +3224,91 @@
             const allNodes = currentDependencyGraph.nodes || [];
             const allEdges = currentDependencyGraph.edges || [];
 
-            const matches = allNodes.filter(node => {
+            const fileMatches = allNodes.filter(node => {
+                if (node.group !== "File") return false;
+                const label = String(node.label || "").toLowerCase();
+                const fileName = label.split("/").pop();
+                return label === query
+                    || fileName === query
+                    || fileName.includes(query)
+                    || label.includes(query);
+            });
+
+            const symbolMatches = allNodes.filter(node => {
+                if (node.group !== "Symbol") return false;
                 const label = String(node.label || "").toLowerCase();
                 const title = String(node.title || "").toLowerCase();
                 const id = String(node.id || "").toLowerCase();
-
-                if (node.group === "File") {
-                    const fileName = label.split("/").pop();
-                    return fileName === query;
-                }
-
-                return label === query
-                    || title.includes(query)
-                    || id.includes(query);
+                return label === query || label.includes(query) || title.includes(query) || id.includes(query);
             });
 
+            const matches = [...fileMatches, ...symbolMatches];
+
             if (!matches.length) {
-                drawDependencyGraph({
-                    ...currentDependencyGraph,
-                    nodes: [],
-                    edges: [],
-                    total_nodes: 0,
-                    total_edges: 0
-                });
+                if (relationNetwork) {
+                    relationNetwork.destroy();
+                    relationNetwork = null;
+                }
+                document.getElementById("relationDiagramPanel").classList.add("active");
+                document.getElementById("relationDiagram").textContent =
+                    `No file or function matched "${query}". Try an exact file name or function name.`;
+                document.getElementById("relationDiagramSummary").textContent =
+                    `No matches found for "${query}"`;
                 document.getElementById("dependencyFilterSummary").textContent =
                     `No matches found for "${query}"`;
                 return;
             }
 
-            const keepNodeIds = new Set(matches.map(node => node.id));
+            const relatedNodeIds = new Set(matches.map(node => node.id));
+            const relatedEdges = [];
 
-            const filteredEdges = allEdges
-                .filter(edge =>
-                    matches.some(match =>
-                        match.id === edge.from || match.id === edge.to
-                    )
-                )
-                .map(edge => ({
-                    ...edge,
-                    highlighted: true
-                }));
+            const repositoryNodes = allNodes.filter(node => node.group === "Repository");
+            repositoryNodes.forEach(node => relatedNodeIds.add(node.id));
 
-            filteredEdges.forEach(edge => {
-                keepNodeIds.add(edge.from);
-                keepNodeIds.add(edge.to);
+            matches.forEach(match => {
+                allEdges.forEach(edge => {
+                    if (edge.to === match.id || edge.from === match.id) {
+                        relatedEdges.push({ ...edge, isTarget: true });
+                        relatedNodeIds.add(edge.from);
+                        relatedNodeIds.add(edge.to);
+                    }
+                });
             });
 
-            const filteredNodes = allNodes
-                .filter(node => keepNodeIds.has(node.id))
-                .map(node => ({
-                    ...node,
-                    highlighted: matches.some(match => match.id === node.id)
-                }));
-
-            drawDependencyGraph({
-                ...currentDependencyGraph,
-                nodes: filteredNodes,
-                edges: filteredEdges,
-                total_nodes: filteredNodes.length,
-                total_edges: filteredEdges.length
+            allEdges.forEach(edge => {
+                if (relatedNodeIds.has(edge.from) && relatedNodeIds.has(edge.to)) {
+                    if (!relatedEdges.some(item => item.from === edge.from && item.to === edge.to && item.label === edge.label)) {
+                        relatedEdges.push(edge);
+                    }
+                }
             });
+
+            const keepIds = new Set(relatedNodeIds);
+            const relatedNodes = allNodes
+                .filter(node => keepIds.has(node.id))
+                .map(node => {
+                    const isMatch = matches.some(match => match.id === node.id);
+                    let level = 0;
+                    if (node.group === "File") level = 1;
+                    if (node.group === "Symbol") level = 2;
+                    return { ...node, isTarget: isMatch, level };
+                });
+
+            const targetNames = matches.slice(0, 5).map(node =>
+                node.group === "File"
+                    ? String(node.label).split("/").pop()
+                    : node.label
+            ).join(", ");
+
+            drawRelationDiagram(
+                relatedNodes,
+                relatedEdges,
+                `${matches.length} target match(es): ${targetNames}`
+            );
 
             document.getElementById("dependencyFilterSummary").textContent =
-                `${matches.length} match(es), ${filteredNodes.length} related nodes, ${filteredEdges.length} relationships`;
+                `Relationship path ready: ${matches.length} match(es)`;
         }
-
     </script>
 
 </body>
