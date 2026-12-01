@@ -1222,6 +1222,9 @@
 
                 currentRepositoryId = data.repository_id;
 
+                localStorage.setItem("codemind_repository_id", data.repository_id);
+                localStorage.setItem("codemind_github_url", githubUrl);
+
                 showOutput(
                     "connectionStatus",
                     {
@@ -2199,6 +2202,21 @@
         window.addEventListener("DOMContentLoaded", () => {
 
             bindWorkspaceSearch();
+
+            const storedRepositoryId = localStorage.getItem("codemind_repository_id");
+            const storedGithubUrl = localStorage.getItem("codemind_github_url");
+
+            if (storedRepositoryId) {
+                currentRepositoryId = storedRepositoryId;
+
+                if (storedGithubUrl) {
+                    document.getElementById("githubUrl").value = storedGithubUrl;
+                }
+
+                refreshDashboard();
+                return;
+            }
+
             clearRepositorySession();
 
         });
@@ -2381,6 +2399,21 @@
         window.addEventListener("DOMContentLoaded", () => {
 
             bindWorkspaceSearch();
+
+            const storedRepositoryId = localStorage.getItem("codemind_repository_id");
+            const storedGithubUrl = localStorage.getItem("codemind_github_url");
+
+            if (storedRepositoryId) {
+                currentRepositoryId = storedRepositoryId;
+
+                if (storedGithubUrl) {
+                    document.getElementById("githubUrl").value = storedGithubUrl;
+                }
+
+                refreshDashboard();
+                return;
+            }
+
             clearRepositorySession();
 
         });
