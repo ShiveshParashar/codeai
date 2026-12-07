@@ -10,12 +10,13 @@ import type { GraphEdge, GraphNode } from './DependencyGraph'
 const DependencyGraph = lazy(() => import('./DependencyGraph'))
 
 type Tab = 'connect' | 'filter' | 'agent'
-type ChatMessage = { role: 'user' | 'assistant'; content: string; sources?: Source[] }
+type Step = { tool: string; input: string }
+type ChatMessage = { role: 'user' | 'assistant'; content: string; sources?: Source[]; steps?: Step[] }
 type Source = { name?: string; path?: string; type?: string }
 
-const requestJson = async (url: string, options?: RequestInit) => {
+const requestJson = async (url: string, options?: RequestInit, timeoutMs = 15000) => {
   const controller = new AbortController()
-  const timeoutId = window.setTimeout(() => controller.abort(), 15000)
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
   try {
     const response = await fetch(url, { ...options, signal: controller.signal })
     const data = await response.json().catch(() => ({}))
@@ -213,8 +214,8 @@ function App() {
     setMessages(previous => [...previous, { role: 'user', content: value }]); setQuestion(''); setChatLoading(true
     )
     try {
-      const data = await requestJson('/api/agent/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: value, repo_id: repoId, history: messages.slice(-6).map(({ role, content }) => ({ role, content })) }) })
-      setMessages(previous => [...previous, { role: 'assistant', content: data.answer || data.response || 'No response was returned.', sources: data.sources || data.references || [] }])
+      const data = await requestJson('/api/agent/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: value, repo_id: repoId, history: messages.slice(-6).map(({ role, content }) => ({ role, content })) }) }, CHAT_TIMEOUT_MS)
+      setMessages(previous => [...previous, { role: 'assistant', content: data.answer || data.response || 'No response was returned.', sources: data.sources || data.references || [], steps: data.steps || [] }])
     } catch (error) {
       setMessages(previous => [...previous, { role: 'assistant', content: `Unable to answer: ${error instanceof Error ? error.message : 'Agent request failed'}` }])
     } finally { setChatLoading(false) }
@@ -248,7 +249,7 @@ function App() {
       <main className="main-content">
         {tab === 'connect' && <section className="page-grid">
           <aside className="connector-card"><div className="eyebrow">Repository source</div><h1>Connect a repository</h1><p className="muted">Clone and analyze a GitHub repository to explore its structure and dependencies.</p>
-            <form onSubmit={async event => { event.preventDefault(); if (!repoUrl.trim()) { setConnectError('Please enter a GitHub repository URL.'); return } setConnectLoading(true); setConnectError(''); setConnectStatus('Cloning and analyzing repository…'); try { const data = await requestJson('/api/repo/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ github_url: repoUrl.trim(), branch: branch.trim() || null, access_token: token.trim() || null }) }); const id = data.repo_id || data.repository_id; setRepoId(id); sessionStorage.setItem('session_repo_id', id); const name = data.repo_name || repoUrl.trim().split('/').pop()?.replace(/\.git$/, '') || 'Repository'; setRepoName(name); setConnectStatus(data.message || 'Repository connected successfully'); await loadFullGraph(id) } catch (error) { setConnectError(error instanceof Error ? error.message : 'Repository connection failed'); setConnectStatus('') } finally { setConnectLoading(false) } }} className="connector-form">
+            <form onSubmit={async event => { event.preventDefault(); if (!repoUrl.trim()) { setConnectError('Please enter a GitHub repository URL.'); return } setConnectLoading(true); setConnectError(''); setConnectStatus('Cloning and analyzing repository… large repositories can take a few minutes'); try { const data = await requestJson('/api/repo/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ github_url: repoUrl.trim(), branch: branch.trim() || null, access_token: token.trim() || null }) }, CONNECT_TIMEOUT_MS); const id = data.repo_id || data.repository_id; setRepoId(id); sessionStorage.setItem('session_repo_id', id); const name = data.repo_name || repoUrl.trim().split('/').pop()?.replace(/\.git$/, '') || 'Repository'; setRepoName(name); setConnectStatus(data.message || 'Repository connected successfully'); await loadFullGraph(id) } catch (error) { setConnectError(error instanceof Error ? error.message : 'Repository connection failed'); setConnectStatus('') } finally { setConnectLoading(false) } }} className="connector-form">
               <label>GitHub repository URL<input value={repoUrl} onChange={event => setRepoUrl(event.target.value)} placeholder="https://github.com/owner/repository" /></label>
               <label>Branch <span>Optional</span><input value={branch} onChange={event => setBranch(event.target.value)} placeholder="main" /></label>
               <label>Access token <span>Optional</span><input type="password" value={token} onChange={event => setToken(event.target.value)} placeholder="For private repositories" /></label>
@@ -264,12 +265,23 @@ function App() {
   )
 }
 
+// Cloning a large repository over the network can take minutes.
+const CONNECT_TIMEOUT_MS = 600000
+
+// The agent investigates with several model calls, so chat needs far longer than other requests.
+const CHAT_TIMEOUT_MS = 300000
+
+// One chip per file: the same file is often cited for many line ranges.
+const uniqueSources = (sources: Source[]) => [...new Map(sources.map(source => [source.path || source.name || '', source])).values()].filter(source => source.path || source.name)
+
+const STEP_LABELS: Record<string, string> = { list_dir: 'Listed folder', read_file: 'Read file', grep: 'Searched code', find_symbol: 'Found definition', call_graph: 'Checked call graph', semantic_search: 'Semantic search' }
+
 function cleanupRepo(id: string) { fetch('/api/repo/cleanup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo_id: id }), keepalive: true }).catch(() => undefined) }
 
 function Legend() { const nodes = [['Repository', '#ef4444'], ['Folder', '#14b8a6'], ['File', '#3b82f6'], ['Class', '#ec4899'], ['Function', '#8b5cf6'], ['Target', '#f59e0b']]; const edges = [['contains', '#94a3b8'], ['defines', '#22c55e'], ['imports', '#3b82f6'], ['calls', '#f97316']]; return <div className="legend">{nodes.map(([label, color]) => <span key={label}><i className="legend-node" style={{ background: color }} />{label}</span>)}{edges.map(([label, color]) => <span key={label}><i className="legend-edge" style={{ background: color }} />{label}</span>)}<span><i className="legend-cycle" />cycle</span></div> }
 function EmptyState({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) { return <div className="empty-state"><div>{icon}</div><h2>{title}</h2><p>{text}</p></div> }
 function LoadingState() { return <div className="empty-state"><LoaderCircle className="spin" size={28} /><h2>Loading relationships…</h2></div> }
 function ChatBubble({ message, onSource }: { message: ChatMessage; onSource: (name: string) => void }) {
-  return <div className={`chat-row ${message.role}`}><div className="chat-bubble">{message.role === 'user' ? <p className="user-text">{message.content}</p> : <div className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={{ code({ className, children, ...props }) { const isBlock = /language-/.test(className || '') || String(children).includes('\n'); return isBlock ? <code className={className} {...props}>{children}</code> : <code className="inline-code" {...props}>{children}</code> }, table({ children }) { return <div className="md-table"><table>{children}</table></div> } }}>{message.content}</ReactMarkdown></div>}{!!message.sources?.length && <div className="source-chips">{message.sources.map((source, index) => <button key={index} onClick={() => onSource(source.name || source.path || '')}>{source.name || source.path || 'Source'}</button>)}</div>}</div></div>
+  return <div className={`chat-row ${message.role}`}><div className="chat-bubble">{message.role === 'user' ? <p className="user-text">{message.content}</p> : <div className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={{ code({ className, children, ...props }) { const isBlock = /language-/.test(className || '') || String(children).includes('\n'); return isBlock ? <code className={className} {...props}>{children}</code> : <code className="inline-code" {...props}>{children}</code> }, table({ children }) { return <div className="md-table"><table>{children}</table></div> } }}>{message.content}</ReactMarkdown></div>}{!!message.steps?.length && <details className="agent-steps"><summary>Investigated with {message.steps.length} step{message.steps.length === 1 ? '' : 's'}</summary><ol>{message.steps.map((step, index) => <li key={index}><b>{STEP_LABELS[step.tool] || step.tool}</b><code>{step.input}</code></li>)}</ol></details>}{!!message.sources?.length && <div className="source-chips">{uniqueSources(message.sources).map((source, index) => <button key={index} onClick={() => onSource(source.name || source.path || '')}>{source.name || source.path || 'Source'}</button>)}</div>}</div></div>
 }
 export default App

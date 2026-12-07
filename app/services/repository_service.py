@@ -167,4 +167,17 @@ def delete_repository(repository_id: str) -> bool:
 
     shutil.rmtree(target, onerror=make_writable)
     (Path("repo_profiles") / f"{normalized_id}.json").unlink(missing_ok=True)
+    _delete_vector_collection(normalized_id)
     return True
+
+
+def _delete_vector_collection(repository_id: str) -> None:
+    """Drop the repository's embedding collection so no index data lingers."""
+    try:
+        from app.services.vector_service import _get_client
+
+        client = _get_client()
+        if client is not None:
+            client.delete_collection(f"repo_{repository_id.replace('-', '')}")
+    except Exception:
+        pass  # no collection, or vector store unavailable

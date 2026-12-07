@@ -10,6 +10,17 @@ from app.services.vector_service import (
 )
 
 CONTEXT_CHAR_BUDGET = 22000
+
+
+def _agent_context_budget() -> int:
+    """Starting evidence for the agent, sized to the plan's per-minute token limit.
+
+    The agent fetches whatever else it needs with tools, so this stays small.
+    """
+    from app.services.llm_service import TPM_LIMIT
+
+    return max(5000, min(CONTEXT_CHAR_BUDGET, int(TPM_LIMIT * 0.6)))
+
 PROFILE_CHAR_BUDGET = 5000
 FILE_CHAR_BUDGET = 9000
 VECTOR_RESULTS = 15
@@ -199,6 +210,18 @@ def _file_outline(chunks: list[dict]) -> tuple[str, list[str]]:
     return "FUNCTIONS AND CLASSES IN THIS FILE (explain each one)\n" + "\n".join(rows), names
 
 
+def _scan_definitions(repository_id: str, identifiers: list[str]) -> str:
+    """Definitions of named symbols found by scanning files (no index needed)."""
+    try:
+        from app.services.agent_tools import RepoTools
+
+        tools = RepoTools(repository_id)
+        blocks = [tools._definitions_from_text(name) for name in identifiers]
+    except Exception:
+        return ""
+    return "\n\n".join(block for block in blocks if block)[:6000]
+
+
 def _relation_text(repository_id: str, identifiers: list[str]) -> str:
     """Callers and callees of named symbols, from the dependency graph."""
     if not identifiers:
@@ -246,6 +269,7 @@ def build_context(
     repository_id: str,
     question: str,
     history: list[dict] | None = None,
+    budget: int = CONTEXT_CHAR_BUDGET,
 ) -> tuple[str, list[dict], str]:
     """Assemble prompt context. Returns (context, sources, intent)."""
     profile = ensure_profile(repository_id)
@@ -260,7 +284,11 @@ def build_context(
 
     identifiers = extract_identifiers(search_query)
 
-    profile_text = profile_to_text(profile, detailed=intent in {"stats", "overview", "setup"})
+    # The agent gets a file list up front so it does not waste steps browsing folders.
+    profile_text = profile_to_text(
+        profile,
+        detailed=intent in {"stats", "overview", "setup"} or budget < CONTEXT_CHAR_BUDGET,
+    )
     parts = [profile_text[:PROFILE_CHAR_BUDGET]]
     used = len(parts[0])
 
@@ -293,7 +321,7 @@ def build_context(
     if intent == "file":
         for path in _find_mentioned_files(question, profile):
             full = _read_file(repository_id, path)
-            if full and used + len(full) < CONTEXT_CHAR_BUDGET - 4000:
+            if full and used + len(full) < budget - 4000:
                 parts.append(full)
                 used += len(full) + 2
             else:
@@ -314,6 +342,14 @@ def build_context(
             if entry:
                 parts.append(entry)
                 used += len(entry) + 2
+
+    # Named symbols: show their definitions even when the repository is not
+    # indexed (yet) by scanning the files directly.
+    if intent in {"code", "functions", "relations", "file"} and identifiers:
+        scanned = _scan_definitions(repository_id, identifiers[:3])
+        if scanned and used + len(scanned) < budget - 2000:
+            parts.append("DEFINITIONS FOUND BY SCANNING FILES\n" + scanned)
+            used += len(scanned) + 40
 
     # Exact matches for named symbols beat fuzzy similarity.
     for identifier in identifiers:
@@ -342,7 +378,7 @@ def build_context(
         seen_ids.add(chunk_id)
 
         text = _format_chunk(chunk)
-        remaining = CONTEXT_CHAR_BUDGET - used - 2
+        remaining = budget - used - 2
         if remaining < 300:
             break
         if len(text) > remaining:
@@ -373,15 +409,55 @@ def build_context(
     return "\n\n".join(parts), sources, intent
 
 
+def _merge_sources(*groups: list[dict], limit: int = 14) -> list[dict]:
+    seen = set()
+    merged = []
+    for group in groups:
+        for source in group:
+            key = (source.get("file_path"), source.get("symbol_name"),
+                   source.get("start_line"), source.get("end_line"))
+            if key not in seen:
+                seen.add(key)
+                merged.append(source)
+    return merged[:limit]
+
+
 def answer_question(
     repository_id: str,
     question: str,
     history: list[dict] | None = None,
 ) -> dict:
-    """Answer any question about a repository in detail, with conversation memory."""
+    """Answer any question about a repository in detail, with conversation memory.
+
+    Runs the investigating agent (tools: read, grep, symbols, call graph,
+    search) and falls back to a single-shot answer if tool use fails.
+    """
+    import logging
+    import os
+
     from app.services.llm_service import generate_answer
 
-    context, sources, intent = build_context(repository_id, question, history)
-    answer = generate_answer(question, context, history=history)
+    agent_enabled = os.getenv("AGENT_TOOLS", "1") != "0"
+    context, sources, intent = build_context(
+        repository_id, question, history,
+        budget=_agent_context_budget() if agent_enabled else CONTEXT_CHAR_BUDGET,
+    )
 
-    return {"answer": answer, "sources": sources, "intent": intent}
+    # Profile-only questions (languages, counts) are answered directly.
+    if agent_enabled and intent != "stats":
+        try:
+            from app.services.agent_loop import run_agent
+
+            result = run_agent(repository_id, question, context, history)
+            return {
+                "answer": result["answer"],
+                "sources": _merge_sources(result["sources"], sources),
+                "intent": intent,
+                "steps": result["steps"],
+            }
+        except Exception:
+            logging.getLogger(__name__).exception("Agent loop failed; using single-shot answer")
+            context, sources, intent = build_context(repository_id, question, history)
+
+    answer = generate_answer(question, context, history=history)
+    return {"answer": answer, "sources": sources, "intent": intent, "steps": []}

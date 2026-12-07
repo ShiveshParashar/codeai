@@ -332,3 +332,27 @@ def test_file_context_outlines_every_function_with_callers(repo, monkeypatch):
 
     context, _, intent = agent_service.build_context("fx", "explain the function helper")
     assert intent == "functions" and "CODE MAP" in context and "called by: Service.run" in context
+
+
+def test_deleting_a_repository_also_drops_its_index(repo, monkeypatch, tmp_path):
+    from app.services import indexing_service, repository_service
+
+    rid = "9b2f1c3e-5d7a-4c18-8a41-0e6d2f7b9a10"
+    monkeypatch.setattr(indexing_service, "get_repository_path", lambda _id: str(repo))
+    indexing_service.index_repository(rid)
+    assert vector_service.get_collection(rid).count() > 0
+    assert repo_profile_service.load_profile(rid) is not None
+
+    # Point the clone folder at a throwaway copy so only that is deleted.
+    clones = tmp_path / "clones"
+    (clones / rid).mkdir(parents=True)
+    monkeypatch.setattr(repository_service, "REPOSITORY_DIR", clones)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "repo_profiles").mkdir()
+    (tmp_path / "repo_profiles" / f"{rid}.json").write_text("{}")
+
+    assert repository_service.delete_repository(rid) is True
+    assert not (clones / rid).exists()
+    assert not (tmp_path / "repo_profiles" / f"{rid}.json").exists()
+    names = [c.name for c in vector_service._get_client().list_collections()]
+    assert f"repo_{rid.replace('-', '')}" not in names

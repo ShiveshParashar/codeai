@@ -1,5 +1,7 @@
 import logging
 import os
+import re
+import time
 
 PROMPT_CHAR_LIMIT = 30000
 PROMPT_TAIL_CHARS = 1500  # kept on truncation: it holds the repeated question
@@ -63,9 +65,46 @@ def _get_client():
         except ImportError:
             raise RuntimeError("The Groq Python package is not installed")
 
-        _client = Groq(api_key=api_key)
+        # Retries are handled by create_with_retry (one layer, with a visible cap).
+        _client = Groq(api_key=api_key, max_retries=0)
 
     return _client
+
+
+_sleep = time.sleep
+MAX_RATE_LIMIT_RETRIES = 3
+MAX_RATE_LIMIT_WAIT = 45.0
+
+# Tokens-per-minute allowance of your Groq plan (the on-demand tier is 8000).
+# The agent sizes its prompts and replies to fit under it.
+TPM_LIMIT = int(os.getenv("GROQ_TPM_LIMIT", "8000"))
+
+
+def _retry_delay(exc: Exception) -> float:
+    """Seconds the API asked us to wait ('try again in 2.0s' / '1m5.2s')."""
+    text = str(exc)
+    match = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", text)
+    if not match:
+        return 3.0
+    minutes = int(match.group(1) or 0)
+    return minutes * 60 + float(match.group(2)) + 0.5
+
+
+def create_with_retry(client, **kwargs):
+    """chat.completions.create that waits out per-minute rate limits (HTTP 429)."""
+    for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
+        try:
+            return client.chat.completions.create(**kwargs)
+        except Exception as exc:
+            wait = _retry_delay(exc)
+            if (
+                getattr(exc, "status_code", None) != 429
+                or attempt == MAX_RATE_LIMIT_RETRIES
+                or wait > MAX_RATE_LIMIT_WAIT
+            ):
+                raise
+            logger.warning("Rate limited; retrying in %.1fs", wait)
+            _sleep(wait)
 
 
 def _fit_prompt(prompt: str) -> str:
@@ -99,7 +138,8 @@ def _chat_completion(
     try:
         client = _get_client()
         model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-        response = client.chat.completions.create(
+        response = create_with_retry(
+            client,
             model=model_name,
             messages=[
                 {"role": "system", "content": system_prompt},

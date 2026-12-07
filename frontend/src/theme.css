@@ -422,3 +422,14 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .chat-disabled h2 { color: var(--text); font-weight: 800; }
 .md-table td code { white-space: nowrap; }
+
+/* ---------- Agent investigation steps ---------- */
+.agent-steps { margin-top: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); font-size: 12px; overflow: hidden; }
+.agent-steps summary { cursor: pointer; padding: 8px 12px; font-weight: 650; color: var(--muted); list-style: none; display: flex; align-items: center; gap: 8px; }
+.agent-steps summary::before { content: "\25B8"; color: var(--primary); transition: transform .15s; }
+.agent-steps[open] summary::before { transform: rotate(90deg); }
+.agent-steps summary::-webkit-details-marker { display: none; }
+.agent-steps ol { margin: 0; padding: 4px 12px 10px 30px; display: grid; gap: 5px; }
+.agent-steps li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.agent-steps li b { font-weight: 650; color: var(--text); }
+.agent-steps li code { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; font-family: ui-monospace, "SF Mono", Menlo, monospace; }

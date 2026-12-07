@@ -8,19 +8,19 @@
     "Forest_Fire_prediction/notebook",
     "Forest_Fire_prediction/templates"
   ],
-  "total_code_lines": 1787,
+  "total_code_lines": 1785,
   "languages": [
     {
       "language": "HTML",
       "files": 2,
-      "lines": 1753,
-      "percent": 98.1
+      "lines": 1752,
+      "percent": 98.15
     },
     {
       "language": "Python",
       "files": 1,
-      "lines": 34,
-      "percent": 1.9
+      "lines": 33,
+      "percent": 1.85
     },
     {
       "language": "Markdown",
@@ -57,5 +57,6 @@
     "Forest_Fire_prediction/templates/index.html",
     "README.md"
   ],
-  "files_truncated": false
+  "files_truncated": false,
+  "has_readme": true
 }
