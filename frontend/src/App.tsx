@@ -43,7 +43,7 @@ function App() {
   const [connectStatus, setConnectStatus] = useState('')
   const [connectError, setConnectError] = useState('')
   const [fullGraph, setFullGraph] = useState<{ nodes: GraphNode[]; edges: GraphEdge[] }>({ nodes: [], edges: [] })
-  const [summary, setSummary] = useState({ files: 0, dependencies: 0, renderedNodes: 0, renderedEdges: 0 })
+  const [summary, setSummary] = useState({ files: 0, dependencies: 0, totalNodes: 0, renderedNodes: 0, renderedEdges: 0, hasMore: false, nextOffset: 0 })
   const [query, setQuery] = useState('')
   const [filterLoading, setFilterLoading] = useState(false)
   const [filterError, setFilterError] = useState('')
@@ -60,15 +60,23 @@ function App() {
 
   useEffect(() => { if (repoId) loadFullGraph(repoId) }, [])
 
-  const loadFullGraph = async (id: string) => {
+  const loadFullGraph = async (id: string, offset = 0, append = false) => {
     try {
-      const graph = await requestJson(`/api/repo/graph?repo_id=${encodeURIComponent(id)}`)
-      setFullGraph({ nodes: graph.nodes || [], edges: graph.edges || [] })
+      const graph = await requestJson(`/api/repo/graph?repo_id=${encodeURIComponent(id)}&offset=${offset}&limit=150`)
+      setFullGraph(previous => append
+        ? {
+            nodes: [...new Map([...previous.nodes, ...(graph.nodes || [])].map(node => [node.id, node])).values()],
+            edges: [...new Map([...previous.edges, ...(graph.edges || [])].map((edge, index) => [`${edge.from}-${edge.to}-${edge.label}-${index}`, edge])).values()],
+          }
+        : { nodes: graph.nodes || [], edges: graph.edges || [] })
       setSummary({
         files: graph.number_of_files ?? graph.total_nodes ?? 0,
         dependencies: graph.number_of_dependencies ?? graph.total_edges ?? 0,
-        renderedNodes: graph.rendered_nodes ?? graph.nodes?.length ?? 0,
-        renderedEdges: graph.rendered_edges ?? graph.edges?.length ?? 0,
+        totalNodes: graph.total_nodes ?? 0,
+        renderedNodes: append ? (summary.renderedNodes + (graph.rendered_nodes ?? 0)) : (graph.rendered_nodes ?? graph.nodes?.length ?? 0),
+        renderedEdges: append ? (summary.renderedEdges + (graph.rendered_edges ?? 0)) : (graph.rendered_edges ?? graph.edges?.length ?? 0),
+        hasMore: Boolean(graph.has_more),
+        nextOffset: graph.next_offset ?? offset + 150,
       })
     } catch (error) {
       setConnectError(error instanceof Error ? error.message : 'Unable to load dependency graph')
@@ -131,7 +139,7 @@ function App() {
               <button className="primary-button" disabled={connectLoading}>{connectLoading ? <><LoaderCircle className="spin" size={17} />Connecting…</> : <><GitFork size={17} />Connect Repo</>}</button>
             </form>{connectStatus && <div className="status success"><Check size={16} />{connectStatus}</div>}{connectError && <div className="status error">{connectError}</div>}
           </aside>
-          <div className="graph-column">{repoId && <div className="summary-grid"><div className="summary-card"><span>Repository</span><strong>{repoName}</strong></div><div className="summary-card"><span>Files</span><strong>{summary.files}</strong></div><div className="summary-card"><span>Dependencies</span><strong>{summary.dependencies}</strong></div></div>}<div className="graph-card"><div className="card-header"><div><h2>Dependency Graph</h2><p>Static hierarchical repository view</p></div><Legend /></div>{fullGraph.nodes.length ? <div className="graph-scroll"><Suspense fallback={<LoadingState />}><DependencyGraph nodes={fullGraph.nodes} edges={fullGraph.edges} /></Suspense></div> : <EmptyState icon={<FolderGit2 size={26} />} title="No graph loaded" text="Connect a repository to render its dependency graph." />}</div></div>
+          <div className="graph-column">{repoId && <div className="summary-grid"><div className="summary-card"><span>Repository</span><strong>{repoName}</strong></div><div className="summary-card"><span>Files</span><strong>{summary.files}</strong></div><div className="summary-card"><span>Dependencies</span><strong>{summary.dependencies}</strong></div></div>}<div className="graph-card"><div className="card-header"><div><h2>Dependency Graph</h2><p>{summary.hasMore ? `Showing ${summary.renderedNodes} of ${summary.totalNodes} graph nodes` : 'Static hierarchical repository view'}</p></div><Legend /></div>{fullGraph.nodes.length ? <div className="graph-scroll"><Suspense fallback={<LoadingState />}><DependencyGraph nodes={fullGraph.nodes} edges={fullGraph.edges} /></Suspense></div> : <EmptyState icon={<FolderGit2 size={26} />} title="No graph loaded" text="Connect a repository to render its dependency graph." />}</div>{summary.hasMore && repoId && <div style={{ padding: '12px', borderTop: '1px solid var(--border)', textAlign: 'center' }}><button className="secondary-button" onClick={() => loadFullGraph(repoId, summary.nextOffset, true)}>Load more nodes</button></div>}</div>
         </section>}
         {tab === 'filter' && <section className="filter-page"><div className="filter-card"><div><div className="eyebrow">Relationship analysis</div><h1>Dependency Search</h1></div><div className="filter-bar"><input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') runFilter() }} placeholder="Enter file name or function name" /><button className="primary-button" onClick={() => runFilter()} disabled={filterLoading}>{filterLoading ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />}Filter</button></div>{filterError && <div className="status error">{filterError}</div>}</div><div className="legend sticky-legend"><Legend /></div><div className="filter-layout"><div className="graph-card graph-card-large">{filterLoading ? <LoadingState /> : <Suspense fallback={<LoadingState />}>{filteredGraph.nodes.length ? <div className="graph-scroll"><DependencyGraph nodes={filteredGraph.nodes} edges={filteredGraph.edges} targets={filteredGraph.targets} onNodeClick={setSelectedNode} /></div> : <EmptyState icon={<Search size={26} />} title="Search dependencies" text="Enter a file or function name to inspect its relationship path." />}</Suspense>}</div><aside className="details-panel">{selectedNode ? <><h2>Node Details</h2><dl><dt>Name</dt><dd>{selectedNode.label || selectedNode.name || selectedNode.id}</dd><dt>Type</dt><dd>{selectedNode.type || selectedNode.group || 'Unknown'}</dd><dt>Path</dt><dd>{selectedNode.path || selectedNode.folderPath || selectedNode.title || '—'}</dd><dt>Dependencies</dt><dd>{outgoing.length ? outgoing.join(', ') : 'None'}</dd><dt>Dependents</dt><dd>{incoming.length ? incoming.join(', ') : 'None'}</dd></dl></> : <><h2>Node Details</h2><p className="muted">Click a node to inspect its path, dependencies, and dependents.</p></>}</aside></div></section>}
         {tab === 'agent' && <section className="chat-page"><div className="chat-header"><div><div className="eyebrow">Repository assistant</div><h1>AI Engineering Agent</h1></div><button className="secondary-button" onClick={() => setMessages([])}>Clear chat</button></div>{!repoId ? <div className="chat-disabled"><Bot size={28} /><h2>Connect a repo first</h2><p className="muted">Connect a repository before asking questions.</p><button className="primary-button" onClick={() => setTab('connect')}>Go to connector</button></div> : <><div className="chat-messages">{messages.length === 0 && <div className="starter-state"><h2>What would you like to investigate?</h2><div className="starter-grid">{['Explain the project structure', 'Where is the main entry point?', 'What are the key dependencies?'].map(starter => <button key={starter} onClick={() => setQuestion(starter)}>{starter}<ChevronRight size={15} /></button>)}</div></div>}{messages.map((message, index) => <ChatBubble key={index} message={message} onSource={name => { setQuery(name); setTab('filter'); runFilter(name) }} />)}{chatLoading && <div className="typing"><span /><span /><span /></div>}</div><div className="chat-compose"><textarea value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={handleChatKey} placeholder="Ask about this repository…" /><button className="send-button" onClick={sendMessage} disabled={chatLoading || !question.trim()}><Send size={18} /></button></div></>}</section>}

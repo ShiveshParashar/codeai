@@ -6,13 +6,14 @@ _graph_cache = {}
 _GRAPH_CACHE_TTL_SECONDS = 30
 
 
-def get_dependency_graph(repository_id: str):
+def get_dependency_graph(repository_id: str, offset: int = 0, limit: int = 150):
     # Verify that the repository exists locally.
     get_repository_path(repository_id)
 
     cached = _graph_cache.get(repository_id)
     if cached and time.monotonic() - cached["created_at"] < _GRAPH_CACHE_TTL_SECONDS:
-        return cached["graph"]
+        graph = cached["graph"]
+        return paginate_dependency_graph(graph, offset, limit)
 
     nodes = []
     edges = []
@@ -25,19 +26,11 @@ def get_dependency_graph(repository_id: str):
 
     if driver is None:
         graph = build_static_dependency_graph(repository_id)
-        _graph_cache[repository_id] = {
-            "created_at": time.monotonic(),
-            "graph": graph,
-        }
-        return graph
+        return paginate_dependency_graph(graph, offset, limit)
 
     if not verify_connection():
         graph = build_static_dependency_graph(repository_id)
-        _graph_cache[repository_id] = {
-            "created_at": time.monotonic(),
-            "graph": graph,
-        }
-        return graph
+        return paginate_dependency_graph(graph, offset, limit)
 
     try:
         with driver.session() as session:
@@ -147,13 +140,18 @@ def get_dependency_graph(repository_id: str):
                     "label": "CALLS"
                 })
 
-    except Exception as e:
-        return build_static_dependency_graph(repository_id)
+    except Exception:
+        graph = build_static_dependency_graph(repository_id)
+        return paginate_dependency_graph(graph, offset, limit)
 
     if len(nodes) <= 1:
-        return build_static_dependency_graph(repository_id)
+        graph = build_static_dependency_graph(repository_id)
+        return paginate_dependency_graph(graph, offset, limit)
 
-    limited_nodes = nodes[:150]
+    offset = max(0, offset)
+    limit = min(300, max(1, limit))
+
+    limited_nodes = nodes[offset:offset + limit]
     kept_ids = {node["id"] for node in limited_nodes}
     limited_edges = [edge for edge in edges if edge["from"] in kept_ids and edge["to"] in kept_ids][:600]
 
@@ -161,10 +159,8 @@ def get_dependency_graph(repository_id: str):
         "repository_id": repository_id,
         "total_nodes": len(nodes),
         "total_edges": len(edges),
-        "rendered_nodes": len(limited_nodes),
-        "rendered_edges": len(limited_edges),
-        "nodes": limited_nodes,
-        "edges": limited_edges,
+        "nodes": nodes,
+        "edges": edges,
         "status": "neo4j",
         "message": "Dependency graph loaded from Neo4j.",
     }
@@ -174,7 +170,7 @@ def get_dependency_graph(repository_id: str):
         "graph": graph
     }
 
-    return graph
+    return paginate_dependency_graph(graph, offset, limit)
 
 
 def build_static_dependency_graph(repository_id: str):
@@ -258,24 +254,56 @@ def build_static_dependency_graph(repository_id: str):
                     )
 
     nodes = list(nodes_by_id.values())
-    limited_nodes = nodes[:150]
-    kept_ids = {node["id"] for node in limited_nodes}
-    limited_edges = [edge for edge in edges if edge["from"] in kept_ids and edge["to"] in kept_ids][:600]
 
-    graph = {
+    full_graph = {
         "repository_id": repository_id,
         "total_nodes": len(nodes),
         "total_edges": len(edges),
-        "rendered_nodes": len(limited_nodes),
-        "rendered_edges": len(limited_edges),
-        "nodes": limited_nodes,
-        "edges": limited_edges,
+        "nodes": nodes,
+        "edges": edges,
         "status": "static_ast",
         "message": "Dependency graph generated from Python AST analysis.",
     }
 
     _graph_cache[repository_id] = {
         "created_at": time.monotonic(),
-        "graph": graph,
+        "graph": full_graph,
     }
-    return graph
+    return full_graph
+
+
+def paginate_dependency_graph(graph: dict, offset: int, limit: int) -> dict:
+    offset = max(0, offset)
+    limit = min(300, max(1, limit))
+
+    all_nodes = graph.get("nodes", [])
+    all_edges = graph.get("edges", [])
+    repository_nodes = [node for node in all_nodes if node.get("group") == "Repository"]
+
+    page_nodes = all_nodes[offset:offset + limit]
+    if offset == 0:
+        rendered_nodes = page_nodes
+    else:
+        repository_ids = {str(node["id"]) for node in repository_nodes}
+        rendered_nodes = [
+            node for node in page_nodes
+            if str(node.get("id")) not in repository_ids
+        ]
+
+    kept_ids = {str(node["id"]) for node in rendered_nodes}
+    rendered_edges = [
+        edge for edge in all_edges
+        if str(edge["from"]) in kept_ids and str(edge["to"]) in kept_ids
+    ][:600]
+
+    return {
+        **graph,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + limit < len(all_nodes),
+        "next_offset": offset + limit,
+        "rendered_nodes": len(rendered_nodes),
+        "rendered_edges": len(rendered_edges),
+        "nodes": rendered_nodes,
+        "edges": rendered_edges,
+    }

@@ -112,10 +112,10 @@ def api_repo_connect(payload: dict):
 
 
 @app.get("/api/repo/graph")
-def api_repo_graph(repo_id: str):
+def api_repo_graph(repo_id: str, offset: int = 0, limit: int = 150):
     from app.dashboard.dependency_graph_service import get_dependency_graph
 
-    graph = get_dependency_graph(repo_id)
+    graph = get_dependency_graph(repo_id, offset=offset, limit=limit)
     return {
         **graph,
         "repo_id": repo_id,

@@ -65,11 +65,13 @@ export default function DependencyGraph({ nodes, edges, targets = [], onNodeClic
     const elements: ElementDefinition[] = nodes.map(node => {
       const type = typeFor(node)
       const name = node.label || node.name || node.id
-      const path = node.path || node.folderPath || node.title || name
+      const rawPath = node.path || node.folderPath || node.title || name
+      const path = rawPath === name ? '' : String(rawPath).replace(/\n/g, ' · ')
+      const secondLine = path ? `${type.toLowerCase()} · ${path}` : type.toLowerCase()
       return {
         data: {
           id: node.id,
-          label: `${name}\n${type.toLowerCase()} · ${path}`,
+          label: `${name}\n${secondLine}`,
           type,
           target: targetIds.has(node.id),
           width: type === 'Repository' ? 220 : 200,
