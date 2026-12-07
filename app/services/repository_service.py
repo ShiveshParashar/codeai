@@ -11,7 +11,18 @@ ALLOWED_EXTENSIONS = {
     ".java", ".cpp", ".c", ".h", ".hpp",
     ".go", ".rs", ".php", ".rb",
     ".html", ".css", ".sql",
-    ".json", ".yaml", ".yml"
+    ".json", ".yaml", ".yml",
+    ".md", ".rst", ".txt", ".toml", ".ini", ".cfg", ".xml",
+    ".kt", ".swift", ".cs", ".dart", ".scala", ".vue", ".scss", ".sh",
+}
+
+# Files without a useful extension that are still worth indexing.
+SPECIAL_FILENAMES = {"Dockerfile", "Makefile", ".env.example"}
+
+# Machine-generated files that only add noise to retrieval.
+IGNORED_FILENAMES = {
+    "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
+    "poetry.lock", "Cargo.lock", "composer.lock",
 }
 
 MAX_FILE_SIZE = 500_000
@@ -68,9 +79,9 @@ def clone_repository(github_url: str, branch: str | None = None, access_token: s
     }
 
 
-def get_source_files(repository_path: str):
+def iter_source_files(repository_path: str):
+    """Yield source files one at a time so huge repos never sit fully in memory."""
     root = Path(repository_path).resolve()
-    files = []
 
     for current_root, dirs, filenames in os.walk(root):
 
@@ -79,7 +90,7 @@ def get_source_files(repository_path: str):
             if d not in {
                 ".git", "node_modules", "venv",
                 ".venv", "__pycache__", "dist",
-                "build", ".next"
+                "build", ".next", "target", "vendor"
             }
         ]
 
@@ -87,30 +98,39 @@ def get_source_files(repository_path: str):
 
             file_path = Path(current_root) / filename
 
-            if file_path.suffix.lower() not in ALLOWED_EXTENSIONS:
+            if file_path.name in IGNORED_FILENAMES:
+                continue
+
+            if (
+                file_path.suffix.lower() not in ALLOWED_EXTENSIONS
+                and file_path.name not in SPECIAL_FILENAMES
+            ):
                 continue
 
             try:
                 if file_path.stat().st_size > MAX_FILE_SIZE:
                     continue
 
-                relative_path = file_path.relative_to(root)
+                relative_path = file_path.relative_to(root).as_posix()
 
                 content = file_path.read_text(
                     encoding="utf-8",
                     errors="ignore"
                 )
 
-                files.append({
-                    "path": str(relative_path),
+                yield {
+                    "path": relative_path,
                     "content": content,
                     "extension": file_path.suffix.lower()
-                })
+                }
 
             except (OSError, ValueError):
                 continue
 
-    return files
+
+def get_source_files(repository_path: str):
+    """All source files as a list (use iter_source_files for very large repos)."""
+    return list(iter_source_files(repository_path))
 
 
 def get_repository_path(repository_id: str):
@@ -127,3 +147,24 @@ def get_repository_path(repository_id: str):
         raise ValueError("Repository not found")
 
     return str(path)
+
+def delete_repository(repository_id: str) -> bool:
+    """Delete one cloned repository from disk. Returns True if it existed."""
+    import shutil
+    import stat
+
+    normalized_id = str(uuid.UUID(repository_id))
+    root = REPOSITORY_DIR.resolve()
+    target = (root / normalized_id).resolve()
+
+    if target.parent != root or not target.is_dir():
+        return False
+
+    def make_writable(func, path, _exc):
+        # .git object files are read-only on some platforms.
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+
+    shutil.rmtree(target, onerror=make_writable)
+    (Path("repo_profiles") / f"{normalized_id}.json").unlink(missing_ok=True)
+    return True

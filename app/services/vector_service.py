@@ -32,36 +32,54 @@ def get_collection(repository_id: str):
     )
 
 
-def store_chunks(repository_id: str, chunks: list):
+EMBED_BATCH_SIZE = 256
+
+
+def _embedding_text(chunk: dict) -> str:
+    """Text that is embedded: includes path and symbol so they are searchable."""
+    return (
+        f"File: {chunk['file_path']}\n"
+        f"Symbol: {chunk['symbol_name']} ({chunk['symbol_type']})\n"
+        f"{chunk['content']}"
+    )
+
+
+def store_chunks(repository_id: str, chunks: list) -> int:
+    """Embed chunks in batches and upsert them into ChromaDB."""
     collection = get_collection(repository_id)
     if collection is None or not chunks:
         return 0
 
-    from app.services.embedding_service import generate_embedding
+    from app.services.embedding_service import generate_embeddings
 
-    embeddings = [generate_embedding(chunk["content"]) for chunk in chunks]
+    # Chunk ids can repeat (e.g. overloaded names on one line); keep the last.
+    unique = list({chunk["id"]: chunk for chunk in chunks}.values())
 
-    collection.upsert(
-        ids=[chunk["id"] for chunk in chunks],
-        embeddings=embeddings,
-        documents=[chunk["content"] for chunk in chunks],
-        metadatas=[
-            {
-                "file_path": chunk["file_path"],
-                "symbol_name": chunk["symbol_name"],
-                "symbol_type": chunk["symbol_type"],
-                "execution_mode": chunk.get("execution_mode", "unknown"),
-                "language": chunk.get("language", "unknown"),
-                "start_line": chunk["start_line"],
-                "end_line": chunk["end_line"]
-            }
-            for chunk in chunks
-        ]
-    )
-    return len(chunks)
+    for offset in range(0, len(unique), EMBED_BATCH_SIZE):
+        batch = unique[offset:offset + EMBED_BATCH_SIZE]
+        collection.upsert(
+            ids=[chunk["id"] for chunk in batch],
+            embeddings=generate_embeddings([_embedding_text(c) for c in batch]),
+            documents=[chunk["content"] for chunk in batch],
+            metadatas=[
+                {
+                    "file_path": chunk["file_path"],
+                    "symbol_name": chunk["symbol_name"],
+                    "symbol_type": chunk["symbol_type"],
+                    "execution_mode": chunk.get("execution_mode", "unknown"),
+                    "language": chunk.get("language", "unknown"),
+                    "start_line": chunk["start_line"],
+                    "end_line": chunk["end_line"]
+                }
+                for chunk in batch
+            ]
+        )
+
+    return len(unique)
 
 
-def search_code(repository_id: str, query: str, limit=5):
+def search_code(repository_id: str, query: str, limit=5) -> list:
+    """Semantic search; each result includes the chunk id."""
     collection = get_collection(repository_id)
     if collection is None or collection.count() == 0:
         return []
@@ -77,9 +95,91 @@ def search_code(repository_id: str, query: str, limit=5):
     output = []
     for i in range(len(results["ids"][0])):
         output.append({
+            "id": results["ids"][0][i],
             "content": results["documents"][0][i],
             "metadata": results["metadatas"][0][i],
             "distance": results["distances"][0][i]
         })
 
     return output
+
+
+def get_file_chunks(repository_id: str, file_path: str) -> list:
+    """Return every chunk of one file, sorted by start line."""
+    collection = get_collection(repository_id)
+    if collection is None:
+        return []
+
+    try:
+        results = collection.get(where={"file_path": file_path})
+    except Exception:
+        return []
+
+    chunks = [
+        {
+            "id": results["ids"][i],
+            "content": results["documents"][i],
+            "metadata": results["metadatas"][i],
+        }
+        for i in range(len(results.get("ids", [])))
+    ]
+
+    chunks.sort(key=lambda item: item["metadata"].get("start_line", 0))
+    return chunks
+
+
+def find_chunks_containing(repository_id: str, text: str, limit: int = 5) -> list:
+    """Exact keyword lookup: chunks that define a symbol named ``text`` or contain it."""
+    collection = get_collection(repository_id)
+    if collection is None or not text:
+        return []
+
+    found: dict[str, dict] = {}
+
+    def add(results):
+        for i in range(len(results.get("ids", []))):
+            found.setdefault(results["ids"][i], {
+                "id": results["ids"][i],
+                "content": results["documents"][i],
+                "metadata": results["metadatas"][i],
+            })
+
+    try:
+        # Definitions first: symbol name equals the identifier or is Class.identifier.
+        add(collection.get(where={"symbol_name": text}, limit=limit))
+        add(collection.get(where_document={"$contains": text}, limit=limit))
+    except Exception:
+        pass
+
+    return list(found.values())[:limit * 2]
+
+
+def get_repo_map(repository_id: str, max_chars: int = 5000, scan_limit: int = 4000) -> str:
+    """Compact 'path: symbol, symbol' map of indexed code, for README-less overviews."""
+    collection = get_collection(repository_id)
+    if collection is None:
+        return ""
+
+    try:
+        results = collection.get(include=["metadatas"], limit=scan_limit)
+    except Exception:
+        return ""
+
+    by_file: dict[str, list[str]] = {}
+    for meta in results.get("metadatas", []):
+        if meta.get("symbol_type") in {"doc", "config", "module"}:
+            continue
+        by_file.setdefault(meta["file_path"], []).append(meta["symbol_name"])
+
+    lines = []
+    size = 0
+    for path in sorted(by_file):
+        names = list(dict.fromkeys(by_file[path]))
+        line = f"{path}: " + ", ".join(names[:12]) + (" ..." if len(names) > 12 else "")
+        if size + len(line) > max_chars:
+            lines.append("... (map truncated)")
+            break
+        lines.append(line)
+        size += len(line) + 1
+
+    return "CODE MAP (indexed symbols per file)\n" + "\n".join(lines) if lines else ""

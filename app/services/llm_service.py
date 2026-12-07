@@ -1,6 +1,46 @@
 import logging
 import os
 
+PROMPT_CHAR_LIMIT = 30000
+PROMPT_TAIL_CHARS = 1500  # kept on truncation: it holds the repeated question
+
+SYSTEM_PROMPT = (
+    "You are CodeMind AI, an evidence-based software engineering assistant. "
+    "The REPOSITORY PROFILE in the evidence is confirmed data computed by "
+    "scanning every file: treat it as authoritative for questions about "
+    "languages, file counts, lines of code, structure, entry points and "
+    "manifests. For claims about what code does, cite the exact file path "
+    "and line range from the supplied evidence. "
+    "Never invent files, functions, classes, APIs, or dependencies. "
+    "Clearly separate confirmed findings from assumptions. "
+    "If the evidence is insufficient, say so instead of guessing. "
+    "Reply in the same language the developer's question is written in, "
+    "keeping code, file paths and identifiers unchanged. "
+    "Answer thoroughly and in detail: explain how things work step by step, "
+    "cover the related files, functions and data flow, use headings, bullet "
+    "lists and short code snippets where they help, and cite path:line for "
+    "every code claim. Be brief only if the developer asks for brevity. "
+    "Use earlier conversation turns to resolve follow-up questions. "
+    "Formatting: write clean Markdown with a short summary first, then "
+    "## headings for sections and bullet or numbered lists for details. "
+    "Put file paths, function names and identifiers in `backticks`. Put code "
+    "in fenced blocks with a language tag. Do NOT use tables for prose or "
+    "long text; use a table only for short, compact data (such as language "
+    "counts). Cite line numbers only when the evidence shows them; never "
+    "write placeholders such as 'lines ?-?'. "
+    "When asked about a function or method, explain: its purpose, its "
+    "parameters and return value, its logic step by step, which functions "
+    "it calls and which call it (use the CALL GRAPH when present), and any "
+    "side effects. When asked about a file or module, explain every "
+    "function and class listed in it, in the order they appear. "
+    "If the repository has no README, work out what the project does from "
+    "its entry points, dependencies, folder names, templates and code map, "
+    "and say what you inferred."
+)
+
+MAX_HISTORY_TURNS = 6
+MAX_HISTORY_CHARS = 1500
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -28,10 +68,31 @@ def _get_client():
     return _client
 
 
+def _fit_prompt(prompt: str) -> str:
+    """Trim an oversized prompt from the middle so the question at both ends survives."""
+    if len(prompt) <= PROMPT_CHAR_LIMIT:
+        return prompt
+
+    head = PROMPT_CHAR_LIMIT - PROMPT_TAIL_CHARS - 40
+    return f"{prompt[:head]}\n...[evidence truncated]...\n{prompt[-PROMPT_TAIL_CHARS:]}"
+
+
+def _history_messages(history: list[dict] | None) -> list[dict]:
+    """Recent chat turns as model messages (bounded in count and size)."""
+    messages = []
+    for item in (history or [])[-MAX_HISTORY_TURNS:]:
+        role = item.get("role")
+        content = str(item.get("content", "")).strip()
+        if role in {"user", "assistant"} and content:
+            messages.append({"role": role, "content": content[:MAX_HISTORY_CHARS]})
+    return messages
+
+
 def _chat_completion(
     system_prompt: str,
     user_prompt: str,
-    max_tokens: int = 1200
+    max_tokens: int = 1200,
+    history: list[dict] | None = None,
 ) -> str:
     """Send a prompt to the configured Groq model."""
 
@@ -42,7 +103,8 @@ def _chat_completion(
             model=model_name,
             messages=[
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt[:12000]}
+                *_history_messages(history),
+                {"role": "user", "content": _fit_prompt(user_prompt)}
             ],
             temperature=0.2,
             max_tokens=max_tokens
@@ -59,31 +121,29 @@ def _chat_completion(
         raise
 
 
-def generate_answer(question: str, context: str) -> str:
-    """Generate an evidence-based repository answer."""
+def generate_answer(question: str, context: str, history: list[dict] | None = None) -> str:
+    """Generate an evidence-based repository answer.
 
-    system_prompt = (
-        "You are CodeMind AI, an evidence-based software engineering assistant. "
-        "Answer only from the supplied repository evidence. "
-        "Mention exact file paths and line ranges. "
-        "Do not invent files, functions, classes, APIs, or dependencies. "
-        "Clearly separate confirmed findings from assumptions. "
-        "If the evidence is insufficient, say that the implementation is inconclusive."
-    )
+    The question comes first and is repeated last so truncation
+    can never remove it.
+    """
 
     user_prompt = (
-        "Repository evidence:\n"
-        f"{context[:12000]}\n\n"
         "Developer question:\n"
         f"{question}\n\n"
-        "Return concise technical findings, relevant source references, "
-        "how the code works, and any evidence gaps."
+        "Repository evidence:\n"
+        f"{context}\n\n"
+        "Developer question (repeated):\n"
+        f"{question}\n\n"
+        "Answer the question using the evidence above. Include relevant "
+        "file paths and line ranges for code claims, and note any evidence gaps."
     )
 
     return _chat_completion(
-        system_prompt=system_prompt,
+        system_prompt=SYSTEM_PROMPT,
         user_prompt=user_prompt,
-        max_tokens=1000
+        max_tokens=4000,
+        history=history,
     )
 
 

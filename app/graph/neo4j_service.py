@@ -57,6 +57,11 @@ def create_constraints():
         REQUIRE r.id IS UNIQUE
         """,
         """
+        CREATE CONSTRAINT folder_id IF NOT EXISTS
+        FOR (d:Folder)
+        REQUIRE d.id IS UNIQUE
+        """,
+        """
         CREATE CONSTRAINT file_id IF NOT EXISTS
         FOR (f:File)
         REQUIRE f.id IS UNIQUE

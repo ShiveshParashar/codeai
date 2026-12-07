@@ -15,6 +15,10 @@ export type GraphNode = {
   path?: string
   folderPath?: string
   isTarget?: boolean
+  has_children?: boolean
+  child_count?: number | null
+  parent_id?: string
+  offset?: number
 }
 
 export type GraphEdge = {
@@ -28,6 +32,10 @@ type Props = {
   nodes: GraphNode[]
   edges: GraphEdge[]
   targets?: string[]
+  expandedIds?: Set<string>
+  dark?: boolean
+  /** Filled with a function that renders the whole graph to a PNG data URL. */
+  exportRef?: { current: (() => string | null) | null }
   onNodeClick?: (node: GraphNode) => void
 }
 
@@ -37,12 +45,14 @@ const typeFor = (node: GraphNode) => {
   if (value === 'folder') return 'Folder'
   if (value === 'file') return 'File'
   if (value === 'class') return 'Class'
+  if (value === 'more') return 'More'
   return 'Function'
 }
 
-export default function DependencyGraph({ nodes, edges, targets = [], onNodeClick }: Props) {
+export default function DependencyGraph({ nodes, edges, targets = [], expandedIds, dark = false, exportRef, onNodeClick }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const cyRef = useRef<Core | null>(null)
+  const scrolledRef = useRef(false)
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -67,15 +77,25 @@ export default function DependencyGraph({ nodes, edges, targets = [], onNodeClic
       const name = node.label || node.name || node.id
       const rawPath = node.path || node.folderPath || node.title || name
       const path = rawPath === name ? '' : String(rawPath).replace(/\n/g, ' · ')
-      const secondLine = path ? `${type.toLowerCase()} · ${path}` : type.toLowerCase()
+      const baseLine = path ? `${type.toLowerCase()} · ${path}` : type.toLowerCase()
+      const hint = type === 'More' ? 'click to load more'
+        : node.has_children ? (expandedIds?.has(node.id) ? '▾ click to collapse' : `▸ click to expand${node.child_count ? ` (${node.child_count})` : ''}`) : ''
+      const secondLine = hint ? `${baseLine}\n${hint}` : baseLine
+      // Size each node to its text: widen up to a cap, then wrap and grow taller.
+      const longest = Math.max(name.length, ...secondLine.split('\n').map(line => line.length))
+      const width = Math.min(420, Math.max(type === 'Repository' ? 220 : 200, longest * 7 + 32))
+      const charsPerLine = Math.max(10, Math.floor((width - 28) / 6.6))
+      const lines = Math.ceil(name.length / charsPerLine) + secondLine.split('\n').reduce((sum, line) => sum + Math.ceil(line.length / charsPerLine), 0)
+      const height = Math.max(type === 'Repository' ? 70 : 60, lines * 15 + 28)
       return {
         data: {
           id: node.id,
           label: `${name}\n${secondLine}`,
           type,
           target: targetIds.has(node.id),
-          width: type === 'Repository' ? 220 : 200,
-          height: type === 'Repository' ? 70 : 60,
+          width,
+          height,
+          textWidth: width - 28,
         },
       }
     })
@@ -104,19 +124,22 @@ export default function DependencyGraph({ nodes, edges, targets = [], onNodeClic
       elements,
       layout: { name: 'dagre', rankDir: 'TB', nodeSep: 60, rankSep: 100, edgeSep: 20, ranker: 'network-simplex', fit: false, padding: 40, animate: false } as any,
       style: ([
-        { selector: 'node', style: { 'shape': 'roundrectangle', 'width': 'data(width)', 'height': 'data(height)', 'background-color': '#8b5cf6', 'border-width': 2, 'border-color': '#c4b5fd', 'label': 'data(label)', 'color': '#fff', 'text-wrap': 'wrap', 'text-max-width': 180, 'font-size': 11, 'text-valign': 'center', 'text-halign': 'center', 'text-background-opacity': 0 } },
-        { selector: "node[type = 'Repository']", style: { 'background-color': '#ef4444', 'border-color': '#fecaca' } },
-        { selector: "node[type = 'Folder']", style: { 'background-color': '#14b8a6', 'border-color': '#99f6e4' } },
-        { selector: "node[type = 'File']", style: { 'background-color': '#3b82f6', 'border-color': '#93c5fd' } },
-        { selector: "node[type = 'Class']", style: { 'background-color': '#ec4899', 'border-color': '#f9a8d4' } },
-        { selector: "node[type = 'Function']", style: { 'background-color': '#8b5cf6', 'border-color': '#c4b5fd' } },
-        { selector: 'node[target]', style: { 'background-color': '#f59e0b', 'border-width': 4, 'border-color': '#facc15' } },
-        { selector: 'edge', style: { 'width': 2, 'curve-style': 'bezier', 'target-arrow-shape': 'triangle', 'target-arrow-color': '#94a3b8', 'line-color': '#94a3b8', 'label': 'data(relation)', 'font-size': 10, 'color': '#e5e7eb', 'text-background-color': '#111827', 'text-background-opacity': 1, 'text-background-padding': 3, 'text-rotation': 'autorotate' } },
+        { selector: 'node', style: { 'shape': 'roundrectangle', 'width': 'data(width)', 'height': 'data(height)', 'background-fill': 'linear-gradient', 'background-gradient-direction': 'to-bottom-right', 'background-gradient-stop-colors': '#8b5cf6 #6d44d8', 'border-width': 1.5, 'border-color': '#c4b5fd', 'border-opacity': 0.9, 'underlay-color': '#8b5cf6', 'underlay-opacity': dark ? 0.28 : 0.18, 'underlay-padding': 6, 'underlay-shape': 'roundrectangle', 'label': 'data(label)', 'color': '#ffffff', 'text-wrap': 'wrap', 'text-max-width': 'data(textWidth)', 'text-overflow-wrap': 'anywhere', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600, 'font-size': 11.5, 'line-height': 1.3, 'text-valign': 'center', 'text-halign': 'center', 'text-background-opacity': 0 } },
+        { selector: "node[type = 'Repository']", style: { 'background-gradient-stop-colors': '#fb7185 #e11d48', 'border-color': '#fecdd3', 'underlay-color': '#fb7185' } },
+        { selector: "node[type = 'Folder']", style: { 'background-gradient-stop-colors': '#2dd4bf #0d9488', 'border-color': '#99f6e4', 'underlay-color': '#2dd4bf' } },
+        { selector: "node[type = 'File']", style: { 'background-gradient-stop-colors': '#60a5fa #2563eb', 'border-color': '#bfdbfe', 'underlay-color': '#60a5fa' } },
+        { selector: "node[type = 'Class']", style: { 'background-gradient-stop-colors': '#f472b6 #db2777', 'border-color': '#fbcfe8', 'underlay-color': '#f472b6' } },
+        { selector: "node[type = 'Function']", style: { 'background-gradient-stop-colors': '#a78bfa #7c3aed', 'border-color': '#ddd6fe', 'underlay-color': '#a78bfa' } },
+        { selector: "node[type = 'More']", style: { 'background-gradient-stop-colors': '#94a3b8 #64748b', 'border-color': '#cbd5e1', 'underlay-color': '#94a3b8' } },
+        { selector: 'node[?target]', style: { 'background-gradient-stop-colors': '#fbbf24 #f59e0b', 'border-width': 3, 'border-color': '#fde68a', 'underlay-color': '#f59e0b', 'underlay-opacity': 0.38, 'underlay-padding': 9 } },
+        { selector: "node[type = 'More']", style: { 'border-style': 'dashed' } },
+        { selector: 'node:active', style: { 'overlay-opacity': 0 } },
+        { selector: 'edge', style: { 'width': 1.8, 'opacity': 0.9, 'curve-style': 'bezier', 'target-arrow-shape': 'triangle', 'arrow-scale': 1.1, 'target-arrow-color': '#94a3b8', 'line-color': '#94a3b8', 'label': 'data(relation)', 'font-family': 'Inter, system-ui, sans-serif', 'font-size': 9.5, 'font-weight': 600, 'color': dark ? '#cbd5e1' : '#475569', 'text-background-color': dark ? '#121728' : '#ffffff', 'text-background-opacity': 0.95, 'text-background-padding': 3, 'text-background-shape': 'roundrectangle', 'text-rotation': 'autorotate' } },
         { selector: "edge[relation = 'contains']", style: { 'line-color': '#94a3b8', 'target-arrow-color': '#94a3b8' } },
         { selector: "edge[relation = 'defines']", style: { 'line-color': '#22c55e', 'target-arrow-color': '#22c55e' } },
         { selector: "edge[relation = 'imports']", style: { 'line-color': '#3b82f6', 'target-arrow-color': '#3b82f6' } },
         { selector: "edge[relation = 'calls']", style: { 'line-color': '#f97316', 'target-arrow-color': '#f97316' } },
-        { selector: 'edge[cycle]', style: { 'line-style': 'dashed', 'line-color': '#ef4444', 'target-arrow-color': '#ef4444' } },
+        { selector: 'edge[?cycle]', style: { 'line-style': 'dashed', 'line-color': '#ef4444', 'target-arrow-color': '#ef4444' } },
       ] as any),
       userZoomingEnabled: false,
       userPanningEnabled: false,
@@ -126,12 +149,25 @@ export default function DependencyGraph({ nodes, edges, targets = [], onNodeClic
 
     cy.on('layoutstop', () => {
       const bbox = cy.elements().boundingBox()
-      if (containerRef.current) {
-        containerRef.current.style.width = `${Math.max(800, Math.ceil(bbox.w + 80))}px`
-        containerRef.current.style.height = `${Math.max(620, Math.ceil(bbox.h + 80))}px`
-      }
+      const container = containerRef.current
+      if (!container) return
+      // Fill the visible area and centre the graph in it; grow (and scroll) only when it is larger.
+      const available = container.parentElement?.clientWidth ?? 0
+      const width = Math.max(available, Math.ceil(bbox.w + 80))
+      const height = Math.max(620, Math.ceil(bbox.h + 80))
+      container.style.width = `${width}px`
+      container.style.height = `${height}px`
       cy.resize()
-      cy.pan({ x: 40, y: 40 })
+      cy.pan({ x: (width - bbox.w) / 2 - bbox.x1, y: 40 - bbox.y1 })
+
+      // Wider than the panel: start centred (the root sits mid-graph), then leave scrolling to the user.
+      const scroller = container.parentElement
+      if (scroller && width > available) {
+        if (!scrolledRef.current) scroller.scrollLeft = (width - available) / 2
+        scrolledRef.current = true
+      } else {
+        scrolledRef.current = false
+      }
     })
 
     cy.on('tap', 'node', event => {
@@ -143,8 +179,20 @@ export default function DependencyGraph({ nodes, edges, targets = [], onNodeClic
     cy.layout({ name: 'dagre', rankDir: 'TB', nodeSep: 60, rankSep: 100, edgeSep: 20, ranker: 'network-simplex', fit: false, padding: 40, animate: false } as any).run()
     cyRef.current = cy
 
-    return () => cy.destroy()
-  }, [nodes, edges, targets, onNodeClick])
+    if (exportRef) {
+      exportRef.current = () => {
+        const box = cy.elements().boundingBox()
+        // Keep the longest side under ~6000px so big graphs still render.
+        const scale = Math.min(2, 6000 / Math.max(box.w, box.h, 1))
+        return cy.png({ full: true, scale, bg: '#ffffff', output: 'base64uri' }) as string
+      }
+    }
+
+    return () => {
+      if (exportRef) exportRef.current = null
+      cy.destroy()
+    }
+  }, [nodes, edges, targets, expandedIds, dark, exportRef, onNodeClick])
 
   return <div ref={containerRef} className="h-[620px] min-h-[620px]" />
 }

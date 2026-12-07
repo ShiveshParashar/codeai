@@ -4,7 +4,12 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
+    <title>CodeMind AI</title>
+    <meta name="theme-color" content="#5b5bf0" />
+    <script>
+      // Apply the saved theme before first paint to avoid a light flash.
+      try { if (localStorage.getItem('repo-theme') === 'dark') document.documentElement.classList.add('dark') } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

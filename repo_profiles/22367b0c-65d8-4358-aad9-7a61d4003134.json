@@ -1,0 +1,61 @@
+{
+  "repository_id": "22367b0c-65d8-4358-aad9-7a61d4003134",
+  "total_files": 10,
+  "total_folders": 4,
+  "folders": [
+    "Forest_Fire_prediction",
+    "Forest_Fire_prediction/models",
+    "Forest_Fire_prediction/notebook",
+    "Forest_Fire_prediction/templates"
+  ],
+  "total_code_lines": 1787,
+  "languages": [
+    {
+      "language": "HTML",
+      "files": 2,
+      "lines": 1753,
+      "percent": 98.1
+    },
+    {
+      "language": "Python",
+      "files": 1,
+      "lines": 34,
+      "percent": 1.9
+    },
+    {
+      "language": "Markdown",
+      "files": 1,
+      "lines": 281,
+      "percent": 0.0
+    },
+    {
+      "language": "Text",
+      "files": 1,
+      "lines": 4,
+      "percent": 0.0
+    }
+  ],
+  "top_directories": {
+    "Forest_Fire_prediction": 9
+  },
+  "entry_points": [
+    "Forest_Fire_prediction/application.py"
+  ],
+  "manifests": {
+    "README.md": "# \ud83d\udd25 Forest Fire Weather Index (FWI) Prediction\n\nA machine learning web application that predicts the **Fire Weather Index (FWI)** using weather and fire-weather parameters.\n\nThe application is built with **Flask** and uses a trained **Ridge Regression** model together with a saved **StandardScaler** for preprocessing.\n\n---\n\n## \ud83d\ude80 Features\n\n- \ud83c\udf21\ufe0f Temperature-based prediction\n- \ud83d\udca7 Relative Humidity input\n- \ud83d\udca8 Wind Speed input\n- \ud83c\udf27\ufe0f Rainfall input\n- \ud83d\udcca Fire Weather Indicators:\n  - FFMC\n  - DMC\n  - ISI\n- \ud83d\udd25 Fire classification input\n- \ud83c\udf0d Region selection\n- \ud83e\udd16 Ridge Regression model for prediction\n- \ud83d\udccf StandardScaler preprocessing\n- \ud83d\udda5\ufe0f Responsive Flask web interface\n- \ud83c\udfa8 Modern dark-themed UI\n\n---\n\n## \ud83e\udde0 Machine Learning Pipeline\n\nThe application takes **9 input parameters**:\n\n| Parameter | Description |\n|---|---|\n| Temperature | Temperature in \u00b0C |\n| RH | Relative Humidity (%) |\n| Ws | Wind Speed |\n| Rain | Rainfall |\n| FFMC | Fine Fuel Moisture Code |\n| DMC | Duff Moisture Code |\n| ISI | Initial Spread Index |\n| Classes | Fire / Not Fire classification |\n| Region | Selected geographical region |\n\nThe input values are first transformed using the saved `StandardScaler`, then passed to the trained Ridge Regression model to generate the FWI prediction.\n\n```text\nUser Input\n    \u2193\nFlask Web Form\n    \u2193\nInput Validation\n    \u2193\nStandardScaler\n    \u2193\nRidge Regression Model\n    \u2193\nFWI Prediction\n    \u2193\nWeb Interface\n```\n\n---\n\n## \ud83d\udcc1 Project Structure\n\n```text\nForest-Fire-FWI-Prediction/\n\u2502\n\u251c\u2500\u2500 application.py\n\u251c\u2500\u2500 requirements.txt\n\u251c\u2500\u2500 README.md\n\u2502\n\u251c\u2500\u2500 models/\n\u2502   \u251c\u2500\u2500 ridge.pkl\n\u2502   \u2514\u2500\u2500 scaler.pkl\n\u2502\n\u2514\u2500\u2500 templates/\n    \u251c\u2500\u2500 home.html\n    \u2514\u2500\u2500 index.html\n```\n\n> Make sure the trained model files are available at `models/ridge.pkl` and `models/scaler.pkl`.\n\n---\n\n## \ud83d\udee0\ufe0f Technologies Used\n\n- Python\n- Flask\n- NumPy\n- Pandas\n- Scikit-learn\n- HTML5\n- CSS3\n- Bootstrap\n- Jinja2\n- Pickle\n\n---\n\n## \u2699\ufe0f Installation\n\n### 1. Clone the repository\n\n```bash\ngit clone <your-repository-url>\ncd Forest-Fire-FWI-Prediction\n```\n\n### 2. Create a virtual environment\n\n#### macOS / Linux\n\n```bash\npython3 -m venv venv\nsource venv/bin/activate\n```\n\n#### Windows\n\n```bash\npython -m venv venv\nvenv\\Scripts\\activate\n```\n\n### 3. Install dependencies\n\n```bash\npip install -r requirements.txt\n```\n\n---\n\n## \u25b6\ufe0f Run the Application\n\nStart the Flask application:\n\n```bash\npython application.py\n```\n\nThe application runs on:\n\n```text\nhttp://localhost:5001\n```\n\nOpen the URL in your browser and enter the required weather parameters.\n\n---\n\n## \ud83d\udcca Input Values\n\n| Input | Range |\n|---|---:|\n| Temperature | 0 \u2013 50 \u00b0C |\n| Relative Humidity | 0 \u2013 100 % |\n| Wind Speed | 0 \u2013 100 |\n| Rain | 0 \u2013 50 |\n| FFMC | 0 \u2013 101 |\n| DMC | 0 \u2013 300 |\n| ISI | 0 \u2013 20 |\n| Classes | 0 = Not Fire, 1 = Fire |\n| Region | 0 = Bejaia, 1 = Sidi-Bel Abbes |\n\n---\n\n## \ud83d\udd25 Prediction\n\nAfter submitting the form, the application:\n\n1. Collects the nine parameters.\n2. Converts the values to floating-point numbers.\n3. Applies the saved StandardScaler.\n4. Sends the transformed data to the Ridge Regression model.\n5. Displays the predicted FWI value on the web page.\n\n---\n\n## \ud83c\udf10 Routes\n\n### Home\n\n```text\nGET /\n```\n\nDisplays the main FWI prediction interface.\n\n### Prediction\n\n```text\nGET /prediction\nPOST /prediction\n```\n\nThe `POST` request receives the prediction parameters and returns the predicted FWI value.\n\n---\n\n## \ud83e\uddea Example\n\nExample input:\n\n```text\nTemperature: 30\nRH: 40\nWs: 15\nRain: 0\nFFMC: 90\nDMC: 100\nISI: 8\nClasses: 1\nRegion: 0\n```\n\nThe model processes these values and displays the resulting FWI prediction.\n\n---\n\n## \ud83d\udce6 Dependencies\n\n```text\nFlask\npandas\nnumpy\nscikit-learn\n```\n\nInstall them using:\n\n```bash\npip install -r requirements.txt\n```\n\n---\n\n## \ud83d\udd10 Model Files\n\nThe application uses two serialized machine learning files:\n\n```text\nmodels/ridge.pkl\nmodels/scaler.pkl\n```\n\n- `ridge.pkl` \u2192 Trained Ridge Regression model\n- `scaler.pkl` \u2192 Fitted StandardScaler used for preprocessing\n\n---\n\n## \ud83c\udfaf Project Objective\n\nThe goal of this project is to provide a simple web-base",
+    "Forest_Fire_prediction/requirements.txt": "Flask\npandas\nnumpy\nscikit-learn\n"
+  },
+  "files": [
+    "Forest_Fire_prediction/application.py",
+    "Forest_Fire_prediction/models/ridge.pkl",
+    "Forest_Fire_prediction/models/scaler.pkl",
+    "Forest_Fire_prediction/notebook/2.0-EDA And FE Algerian Forest Fires.ipynb",
+    "Forest_Fire_prediction/notebook/3.0-Model Training.ipynb",
+    "Forest_Fire_prediction/notebook/Algerian_forest_fires_dataset_UPDATE.csv",
+    "Forest_Fire_prediction/requirements.txt",
+    "Forest_Fire_prediction/templates/home.html",
+    "Forest_Fire_prediction/templates/index.html",
+    "README.md"
+  ],
+  "files_truncated": false
+}

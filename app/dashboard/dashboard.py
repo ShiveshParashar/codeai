@@ -1,16 +1,16 @@
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
 from app.dashboard.analytics_service import (
     get_repository_analytics,
 )
-
-from app.services.repository_service import get_repository_path
 from app.dashboard.dependency_graph_service import (
     get_dependency_graph,
+    get_graph_children,
 )
+from app.services.repository_service import get_repository_path
 
 router = APIRouter(tags=["Dashboard"])
 
@@ -22,10 +22,7 @@ FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 def repository_analytics(repository_id: str):
     try:
         return get_repository_analytics(repository_id)
-
     except ValueError as exc:
-        from fastapi import HTTPException
-
         raise HTTPException(
             status_code=404,
             detail=str(exc),
@@ -40,16 +37,35 @@ def dashboard(request: Request):
 
 
 @router.get("/dashboard/dependencies/{repository_id}")
-def dashboard_dependencies(repository_id: str):
+def dashboard_dependencies(
+    repository_id: str,
+    offset: int = 0,
+    limit: int = 150,
+    search: str | None = None,
+):
     try:
-        return get_dependency_graph(repository_id)
-
+        return get_dependency_graph(
+            repository_id,
+            offset=offset,
+            limit=limit,
+            search=search,
+        )
     except ValueError as exc:
-        from fastapi import HTTPException
-
         raise HTTPException(
             status_code=404,
-            detail=str(exc)
+            detail=str(exc),
+        )
+
+
+@router.get("/dashboard/dependencies/{repository_id}/children")
+def dashboard_dependency_children(repository_id: str, parent_id: str | None = None):
+    """Expand-on-click: direct children of a Repository / Folder / File node."""
+    try:
+        return get_graph_children(repository_id, parent_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
         )
 
 
@@ -87,13 +103,11 @@ def repository_overview(repository_id: str):
             "repository_id": repository_id,
             "total_source_files": len(source_files),
             "files": source_files[:100],
-            "repository_path": str(repository_path)
+            "repository_path": str(repository_path),
         }
 
     except ValueError as exc:
-        from fastapi import HTTPException
-
         raise HTTPException(
             status_code=404,
-            detail=str(exc)
+            detail=str(exc),
         )

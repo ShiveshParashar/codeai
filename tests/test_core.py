@@ -32,7 +32,8 @@ def helper():
 
     names = {symbol["name"] for symbol in symbols}
     assert "Example" in names
-    assert "run" in names
+    assert "Example.run" in names
+    assert "run" not in names
     assert "helper" in names
 
 

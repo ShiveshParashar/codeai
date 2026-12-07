@@ -1,0 +1,387 @@
+import re
+from pathlib import Path, PurePosixPath
+
+from app.services.repo_profile_service import ensure_profile, profile_to_text
+from app.services.vector_service import (
+    find_chunks_containing,
+    get_file_chunks,
+    get_repo_map,
+    search_code,
+)
+
+CONTEXT_CHAR_BUDGET = 22000
+PROFILE_CHAR_BUDGET = 5000
+FILE_CHAR_BUDGET = 9000
+VECTOR_RESULTS = 15
+MAX_FILE_MATCHES = 3
+MAX_IDENTIFIERS = 5
+MAX_RELATION_LINES = 40
+
+_FUNCTION_WORDS = (
+    "explain the function", "explain function", "explain the method",
+    "explain the class", "functions in", "functions inside", "functions of",
+    "functions are", "functions does", "list of functions", "all functions",
+    "all the functions", "each function", "every function", "what functions",
+    "which functions", "methods in", "methods of", "explain all",
+    "explain every", "explain each", "explain the functions",
+    "what does the function", "what does the method", "how does the function",
+)
+_RELATION_WORDS = (
+    "who calls", "called by", "callers", "what calls", "calls what",
+    "depends on", "depend on", "dependents", "imported by",
+    "impact", "affected", "call graph", "used by", "usages",
+    "references to", "where is it used", "where is it called",
+)
+_STATS_WORDS = (
+    "language", "tech stack", "technolog", "how many", "lines of code",
+    "loc", "number of", "file count", "count of", "how big", "size of",
+    "framework", "written in", "built with", "built using",
+    "folders", "directories",
+)
+_SETUP_WORDS = (
+    "install", "run ", "run?", "how to run", "how do i run", "setup", "set up",
+    "dependenc", "docker", "env", "requirement", "getting started",
+    "deploy", "start the", "configure", "configuration",
+)
+_OVERVIEW_WORDS = (
+    "structure", "architecture", "purpose", "entry point", "entrypoint",
+    "overview", "what does this", "what is this", "summar", "folder",
+    "director", "readme", "about this", "explain the project",
+    "explain this project", "explain the repo", "how is the project",
+    "main file", "organized", "organised", "flow", "workflow", "how does it work",
+    "how it works",
+)
+
+_SETUP_FILES = {
+    "requirements.txt", "package.json", "pyproject.toml", "setup.py",
+    "dockerfile", "docker-compose.yml", "docker-compose.yaml",
+    ".env.example", "makefile", "pom.xml", "go.mod", "cargo.toml",
+}
+
+_STOPWORDS = {
+    "the", "and", "for", "with", "this", "that", "what", "which", "where",
+    "when", "how", "does", "did", "are", "is", "was", "were", "who", "why",
+    "can", "you", "tell", "me", "explain", "show", "give", "list", "about",
+    "from", "into", "file", "files", "function", "functions", "class",
+    "classes", "method", "code", "repo", "repository", "project", "used",
+    "use", "uses", "work", "works", "handled", "handle", "detail", "details",
+    "detailed", "please", "all", "any", "there", "their", "its", "these",
+    "those", "have", "has", "had", "not", "but", "also", "more", "than",
+    "calls", "call", "called", "implemented", "implementation", "defined",
+}
+
+
+def _find_mentioned_files(question: str, profile: dict | None) -> list[str]:
+    """Paths from the profile that the question names (full path or file name)."""
+    if not profile:
+        return []
+
+    files = profile.get("files", [])
+    lowered = question.lower()
+    tokens = {
+        token.strip(".,;:!?()[]'\"`").lower()
+        for token in re.findall(r"[\w./\\-]+\.\w{1,8}|\bDockerfile\b|\bMakefile\b", question)
+    }
+    tokens = {token.replace("\\", "/") for token in tokens if token}
+
+    exact = [path for path in files if path.lower() in lowered]
+    if exact:
+        # Prefer the most specific (longest) paths.
+        return sorted(exact, key=len, reverse=True)[:MAX_FILE_MATCHES]
+
+    matches = [
+        path for path in files
+        if PurePosixPath(path).name.lower() in tokens
+    ]
+    return matches[:MAX_FILE_MATCHES]
+
+
+def extract_identifiers(question: str) -> list[str]:
+    """Code-like names in a question (snake_case, CamelCase, dotted), best first."""
+    words = re.findall(r"[A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)*", question)
+    scored = []
+    seen = set()
+
+    for word in words:
+        key = word.lower()
+        if key in _STOPWORDS or len(word) < 3 or key in seen:
+            continue
+        seen.add(key)
+        code_like = "_" in word or "." in word or (word != word.lower() and word != word.capitalize())
+        scored.append((0 if code_like else 1, word))
+
+    scored.sort(key=lambda item: item[0])
+    return [word for _, word in scored[:MAX_IDENTIFIERS]]
+
+
+def classify_question(question: str, profile: dict | None = None) -> str:
+    """Return "file", "functions", "relations", "stats", "setup", "overview" or "code"."""
+    if _find_mentioned_files(question, profile):
+        return "file"
+
+    text = f" {question.lower()} "
+
+    for intent, words in (
+        ("functions", _FUNCTION_WORDS),
+        ("stats", _STATS_WORDS),
+        ("setup", _SETUP_WORDS),
+        ("relations", _RELATION_WORDS),
+        ("overview", _OVERVIEW_WORDS),
+    ):
+        if any(word in text for word in words):
+            return intent
+
+    return "code"
+
+
+def _format_chunk(chunk: dict) -> str:
+    meta = chunk.get("metadata", {})
+    return (
+        f"[{meta.get('file_path', 'unknown')}:{meta.get('start_line')}-"
+        f"{meta.get('end_line')}] {meta.get('symbol_name', '')} "
+        f"({meta.get('symbol_type', '')})\n{chunk.get('content', '')}"
+    )
+
+
+def _doc_paths(profile: dict | None, intent: str) -> list[str]:
+    """README (and, for setup, build/run manifests) found by the scan."""
+    if not profile:
+        return []
+
+    paths = []
+    for path in profile.get("files", []):
+        name = PurePosixPath(path).name.lower()
+        if name.startswith("readme"):
+            paths.append(path)
+        elif intent == "setup" and name in _SETUP_FILES:
+            paths.append(path)
+
+    # Shallowest first: the root README matters most.
+    return sorted(paths, key=lambda p: (p.count("/"), p))[:8]
+
+
+def _read_file(repository_id: str, path: str, limit: int = FILE_CHAR_BUDGET) -> str:
+    """Full text of a repository file from disk (not just indexed chunks)."""
+    try:
+        from app.services.repository_service import get_repository_path
+
+        root = Path(get_repository_path(repository_id)).resolve()
+        target = (root / path).resolve()
+        if root not in target.parents:
+            return ""
+        text = target.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return ""
+
+    if len(text) > limit:
+        text = text[:limit] + "\n...[file truncated]"
+    return f"FULL FILE {path}:\n{text}"
+
+
+_CODE_SYMBOL_TYPES = {"function", "async_function", "class", "method"}
+
+
+def _file_outline(chunks: list[dict]) -> tuple[str, list[str]]:
+    """Outline of the functions/classes in a file, plus their names."""
+    rows = []
+    names = []
+    for chunk in chunks:
+        meta = chunk.get("metadata", {})
+        if meta.get("symbol_type") not in _CODE_SYMBOL_TYPES:
+            continue
+        names.append(meta["symbol_name"])
+        rows.append(
+            f"- {meta['symbol_name']} ({meta['symbol_type']}), "
+            f"lines {meta.get('start_line')}-{meta.get('end_line')}"
+        )
+    if not rows:
+        return "", []
+    return "FUNCTIONS AND CLASSES IN THIS FILE (explain each one)\n" + "\n".join(rows), names
+
+
+def _relation_text(repository_id: str, identifiers: list[str]) -> str:
+    """Callers and callees of named symbols, from the dependency graph."""
+    if not identifiers:
+        return ""
+
+    try:
+        from app.dashboard.dependency_graph_service import load_full_graph
+
+        graph = load_full_graph(repository_id)
+    except Exception:
+        return ""
+
+    nodes = {str(n["id"]): n for n in graph.get("nodes", [])}
+    calls = [e for e in graph.get("edges", []) if e.get("label") == "CALLS"]
+
+    def describe(node_id: str) -> str:
+        node = nodes.get(node_id, {})
+        path = node.get("path") or ""
+        return f"{node.get('label', node_id)}" + (f" ({path})" if path else "")
+
+    lines = []
+    for identifier in identifiers:
+        needle = identifier.lower()
+        targets = [
+            node_id for node_id, node in nodes.items()
+            if node.get("group") == "Symbol"
+            and (str(node.get("label", "")).lower() == needle
+                 or str(node.get("label", "")).lower().endswith("." + needle))
+        ]
+        for node_id in targets[:5]:
+            callers = sorted({describe(str(e["from"])) for e in calls if str(e["to"]) == node_id})
+            callees = sorted({describe(str(e["to"])) for e in calls if str(e["from"]) == node_id})
+            lines.append(f"{describe(node_id)}:")
+            lines.append("  called by: " + (", ".join(callers[:15]) or "none found"))
+            lines.append("  calls: " + (", ".join(callees[:15]) or "none found"))
+
+    if not lines:
+        return ""
+
+    header = "CALL GRAPH (static analysis; may miss dynamic calls)"
+    return header + "\n" + "\n".join(lines[:MAX_RELATION_LINES])
+
+
+def build_context(
+    repository_id: str,
+    question: str,
+    history: list[dict] | None = None,
+) -> tuple[str, list[dict], str]:
+    """Assemble prompt context. Returns (context, sources, intent)."""
+    profile = ensure_profile(repository_id)
+    intent = classify_question(question, profile)
+
+    # Short follow-ups ("explain more") borrow the previous user question.
+    search_query = question
+    if history and len(question) < 60:
+        previous = [m["content"] for m in history if m.get("role") == "user"]
+        if previous:
+            search_query = f"{previous[-1]}\n{question}"
+
+    identifiers = extract_identifiers(search_query)
+
+    profile_text = profile_to_text(profile, detailed=intent in {"stats", "overview", "setup"})
+    parts = [profile_text[:PROFILE_CHAR_BUDGET]]
+    used = len(parts[0])
+
+    candidates: list[dict] = []
+    relation_names = list(identifiers)
+
+    if intent == "file":
+        # Outline first, so every function in the file gets explained.
+        for path in _find_mentioned_files(question, profile):
+            file_chunks = get_file_chunks(repository_id, path)
+            outline, names = _file_outline(file_chunks)
+            if outline:
+                parts.append(f"{path}\n{outline}")
+                used += len(parts[-1]) + 2
+                relation_names.extend(names[:15])
+
+    if intent in {"relations", "code", "file", "functions"}:
+        relations = _relation_text(repository_id, relation_names)
+        if relations:
+            parts.append(relations)
+            used += len(relations) + 2
+
+    if intent == "functions":
+        # Broad "which/all functions" questions get the whole code map.
+        code_map = get_repo_map(repository_id)
+        if code_map:
+            parts.append(code_map)
+            used += len(code_map) + 2
+
+    if intent == "file":
+        for path in _find_mentioned_files(question, profile):
+            full = _read_file(repository_id, path)
+            if full and used + len(full) < CONTEXT_CHAR_BUDGET - 4000:
+                parts.append(full)
+                used += len(full) + 2
+            else:
+                candidates.extend(get_file_chunks(repository_id, path))
+
+    if intent in {"overview", "setup"}:
+        for path in _doc_paths(profile, intent):
+            candidates.extend(get_file_chunks(repository_id, path))
+
+    if intent == "overview":
+        # Works without a README: show what the code is made of and where it starts.
+        code_map = get_repo_map(repository_id)
+        if code_map:
+            parts.append(code_map)
+            used += len(code_map) + 2
+        for path in (profile or {}).get("entry_points", [])[:3]:
+            entry = _read_file(repository_id, path, limit=3500)
+            if entry:
+                parts.append(entry)
+                used += len(entry) + 2
+
+    # Exact matches for named symbols beat fuzzy similarity.
+    for identifier in identifiers:
+        try:
+            candidates.extend(find_chunks_containing(repository_id, identifier, limit=4))
+        except Exception:
+            pass
+
+    try:
+        candidates.extend(search_code(repository_id, search_query, limit=VECTOR_RESULTS))
+    except Exception:
+        # Missing embeddings/Chroma must not break profile-based answers.
+        pass
+
+    seen_ids: set = set()
+    sources: list[dict] = []
+    seen_sources: set[tuple] = set()
+
+    for chunk in candidates:
+        meta = chunk.get("metadata", {})
+        chunk_id = chunk.get("id") or (
+            meta.get("file_path"), meta.get("start_line"), meta.get("symbol_name"),
+        )
+        if chunk_id in seen_ids:
+            continue
+        seen_ids.add(chunk_id)
+
+        text = _format_chunk(chunk)
+        remaining = CONTEXT_CHAR_BUDGET - used - 2
+        if remaining < 300:
+            break
+        if len(text) > remaining:
+            text = text[:remaining] + "\n...[truncated]"
+
+        parts.append(text)
+        used += len(text) + 2
+
+        source_key = (
+            meta.get("file_path"), meta.get("symbol_name"),
+            meta.get("start_line"), meta.get("end_line"),
+        )
+        if source_key not in seen_sources:
+            seen_sources.add(source_key)
+            sources.append({
+                "file_path": meta.get("file_path"),
+                "symbol_name": meta.get("symbol_name"),
+                "start_line": meta.get("start_line"),
+                "end_line": meta.get("end_line"),
+            })
+
+    # Whole files read from disk are sources too.
+    for part in parts:
+        if part.startswith("FULL FILE "):
+            path = part.split("\n", 1)[0][len("FULL FILE "):-1]
+            sources.insert(0, {"file_path": path, "symbol_name": None, "start_line": None, "end_line": None})
+
+    return "\n\n".join(parts), sources, intent
+
+
+def answer_question(
+    repository_id: str,
+    question: str,
+    history: list[dict] | None = None,
+) -> dict:
+    """Answer any question about a repository in detail, with conversation memory."""
+    from app.services.llm_service import generate_answer
+
+    context, sources, intent = build_context(repository_id, question, history)
+    answer = generate_answer(question, context, history=history)
+
+    return {"answer": answer, "sources": sources, "intent": intent}

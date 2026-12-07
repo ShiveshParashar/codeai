@@ -182,3 +182,5 @@
     border-right-color: var(--border);
   }
 }
+
+.detail-list{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}

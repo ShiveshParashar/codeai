@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -83,8 +83,24 @@ def health():
     }
 
 
+def _prepare_repository(repository_id: str, background_tasks: BackgroundTasks) -> None:
+    """Build the repo profile now (cheap) and embed code in the background."""
+    from app.services.indexing_service import index_repository
+    from app.services.repo_profile_service import ensure_profile
+
+    ensure_profile(repository_id)
+
+    def run_index():
+        try:
+            index_repository(repository_id)
+        except Exception as exc:  # repo may be deleted mid-index
+            print("Background indexing failed:", exc)
+
+    background_tasks.add_task(run_index)
+
+
 @app.post("/api/repo/connect")
-def api_repo_connect(payload: dict):
+def api_repo_connect(payload: dict, background_tasks: BackgroundTasks):
     from app.services.repository_service import clone_repository, get_source_files
 
     repo_url = str(payload.get("github_url", "")).strip()
@@ -98,6 +114,7 @@ def api_repo_connect(payload: dict):
             access_token=str(payload.get("access_token") or "") or None,
         )
         files = get_source_files(result["repository_path"])
+        _prepare_repository(result["repository_id"], background_tasks)
         return {
             "message": "Repository connected successfully",
             "repository_id": result["repository_id"],
@@ -111,117 +128,93 @@ def api_repo_connect(payload: dict):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.get("/api/repo/graph")
-def api_repo_graph(repo_id: str, offset: int = 0, limit: int = 150):
-    from app.dashboard.dependency_graph_service import get_dependency_graph
+@app.post("/api/repo/cleanup")
+def api_repo_cleanup(payload: dict):
+    """Remove a repository clone (and its cached graph) when its session ends."""
+    from app.dashboard.dependency_graph_service import invalidate_graph_cache
+    from app.services.repository_service import delete_repository
 
-    graph = get_dependency_graph(repo_id, offset=offset, limit=limit)
+    repo_id = str(payload.get("repo_id", "")).strip()
+
+    try:
+        deleted = delete_repository(repo_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid repository id")
+
+    invalidate_graph_cache(repo_id)
+    return {"repo_id": repo_id, "deleted": deleted}
+
+
+@app.get("/api/repo/graph")
+def api_repo_graph(repo_id: str):
+    """Initial graph: the repository node and its top-level entries only.
+
+    Deeper levels are loaded on click via /api/repo/graph/children, so the
+    cost stays flat however large the repository is.
+    """
+    from app.dashboard.dependency_graph_service import get_lazy_graph_children
+    from app.services.repo_profile_service import ensure_profile
+
+    try:
+        graph = get_lazy_graph_children(repo_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    profile = ensure_profile(repo_id) or {}
     return {
         **graph,
         "repo_id": repo_id,
-        "number_of_files": sum(1 for node in graph["nodes"] if node["group"] == "File"),
-        "number_of_dependencies": graph["total_edges"],
+        "number_of_files": profile.get("total_files", 0),
+        "number_of_folders": profile.get("total_folders", 0),
+        "total_nodes": profile.get("total_files", 0) + profile.get("total_folders", 0),
+        "lazy": True,
     }
+
+
+@app.get("/api/repo/graph/children")
+def api_repo_graph_children(repo_id: str, parent_id: str, offset: int = 0):
+    from app.dashboard.dependency_graph_service import get_lazy_graph_children
+
+    try:
+        return get_lazy_graph_children(repo_id, parent_id, offset=offset)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
 @app.get("/api/graph/filter")
 def api_graph_filter(repo_id: str, query: str):
-    from app.dashboard.dependency_graph_service import get_dependency_graph
+    from app.dashboard.dependency_graph_service import filter_repository_graph
 
-    normalized = query.strip().lower()
-    if not normalized:
+    if not query.strip():
         raise HTTPException(status_code=422, detail="Query cannot be empty")
 
-    graph = get_dependency_graph(repo_id)
-    nodes = graph["nodes"]
-    edges = graph["edges"]
-
-    matches = [
-        node for node in nodes
-        if normalized in str(node.get("label", "")).lower()
-        or normalized in str(node.get("title", "")).lower()
-    ]
-
-    if not matches:
-        return {"repo_id": repo_id, "query": query, "nodes": [], "edges": [], "total_matches": 0, "status": "no_results"}
-
-    match_ids = {node["id"] for node in matches}
-    keep_ids = {node["id"] for node in nodes if node["group"] == "Repository"} | match_ids
-
-    for match_id in match_ids:
-        for edge in edges:
-            if edge["from"] == match_id or edge["to"] == match_id:
-                keep_ids.update((edge["from"], edge["to"]))
-
-    for edge in edges:
-        if edge["from"] in keep_ids and edge["to"] in keep_ids:
-            keep_ids.update((edge["from"], edge["to"]))
-
-    filtered_nodes = [
-        {**node, "isTarget": node["id"] in match_ids}
-        for node in nodes if node["id"] in keep_ids
-    ]
-    filtered_edges = [
-        edge for edge in edges
-        if edge["from"] in keep_ids and edge["to"] in keep_ids
-    ]
-
-    normalized_nodes = []
-    for node in filtered_nodes:
-        copy = dict(node)
-        full_path = str(copy.get("label") or copy.get("title") or "")
-
-        if copy.get("group") == "Repository":
-            node_type = "repository"
-        elif copy.get("group") == "File":
-            node_type = "file"
-            parts = PurePosixPath(full_path).parts
-            copy["folderPath"] = "/".join(parts[:-1]) if len(parts) > 1 else ""
-        elif "class" in str(copy.get("title", "")).lower():
-            node_type = "class"
-        else:
-            node_type = "function"
-
-        copy["type"] = node_type
-        copy["path"] = full_path
-        normalized_nodes.append(copy)
+    try:
+        graph = filter_repository_graph(repo_id, query)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
     return {
         "repo_id": repo_id,
         "query": query,
-        "nodes": normalized_nodes,
-        "edges": filtered_edges,
-        "targets": sorted(match_ids),
-        "total_matches": len(matches),
-        "status": "ok",
+        "nodes": graph["nodes"],
+        "edges": graph["edges"],
+        "targets": graph["targets"],
+        "total_matches": graph["total_matches"],
+        "status": graph["status"],
     }
 
 
 @app.post("/api/agent/chat")
 def api_agent_chat(payload: dict):
-    from app.agent.workflow import run_investigation
-
-    repository_id = str(payload.get("repo_id", "")).strip()
-    question = str(payload.get("question", "")).strip()
-
-    if not repository_id:
-        raise HTTPException(status_code=422, detail="repo_id is required")
-    if len(question) < 5:
-        raise HTTPException(status_code=422, detail="Question must contain at least 5 characters")
+    from app.api.agent import AgentChatRequest, agent_chat
 
     try:
-        response = run_investigation(repository_id, question)
-        references = [
-            {"name": path, "path": path, "type": "file"}
-            for path in response.get("files_inspected", [])
-        ]
-        answer = response.get("result", "")
-        return {
-            "repo_id": repository_id,
-            "answer": answer,
-            "response": answer,
-            "sources": references,
-            "references": references,
-        }
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Agent investigation failed: {str(exc)}")
+        request = AgentChatRequest(
+            repo_id=str(payload.get("repo_id", "")).strip(),
+            question=str(payload.get("question", "")).strip(),
+            history=payload.get("history") or [],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    return agent_chat(request)

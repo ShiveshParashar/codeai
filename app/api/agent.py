@@ -1,3 +1,5 @@
+from pathlib import PurePosixPath
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -52,24 +54,41 @@ def investigate(
 class AgentChatRequest(BaseModel):
     question: str = Field(..., min_length=5, max_length=1000)
     repo_id: str
+    history: list[dict] = Field(default_factory=list, max_length=20)
 
 
 @router.post("/api/agent/chat")
 def agent_chat(request: AgentChatRequest):
-    response = investigate(
-        request.repo_id,
-        InvestigationRequest(question=request.question),
-    )
+    """Answer any repository question (stats, docs, setup, code)."""
+    from app.services.agent_service import answer_question
 
-    references = []
-    for file_path in response.get("files_inspected", []):
-        references.append({"name": file_path, "path": file_path, "type": "file"})
+    try:
+        get_repository_path(request.repo_id)
+        result = answer_question(request.repo_id, request.question, request.history)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Agent chat failed: {str(exc)}",
+        )
+
+    # `name`/`path`/`type` keep the existing UI source chips working.
+    sources = [
+        {
+            **source,
+            "name": PurePosixPath(source["file_path"] or "").name,
+            "path": source["file_path"],
+            "type": "file",
+        }
+        for source in result["sources"]
+    ]
 
     return {
         "repo_id": request.repo_id,
-        "answer": response.get("result", ""),
-        "response": response.get("result", ""),
-        "sources": references,
-        "references": references,
-        "selected_tools": response.get("selected_tools", []),
+        "answer": result["answer"],
+        "response": result["answer"],
+        "sources": sources,
+        "references": sources,
+        "intent": result["intent"],
     }
