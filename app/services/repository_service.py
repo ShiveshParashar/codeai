@@ -1,4 +1,3 @@
-
 import os
 import re
 import uuid
@@ -31,8 +30,13 @@ def validate_github_url(url: str):
     return url.rstrip("/")
 
 
-def clone_repository(github_url: str):
+def clone_repository(github_url: str, branch: str | None = None, access_token: str | None = None):
     github_url = validate_github_url(github_url)
+
+    clone_url = github_url
+    if access_token:
+        from urllib.parse import quote
+        clone_url = github_url.replace("https://github.com/", f"https://{quote(access_token, safe='')}@github.com/", 1)
 
     repo_id = str(uuid.uuid4())
     destination = (REPOSITORY_DIR / repo_id).resolve()
@@ -40,14 +44,22 @@ def clone_repository(github_url: str):
     REPOSITORY_DIR.mkdir(exist_ok=True)
 
     try:
+        clone_options = {
+            "depth": 1,
+            "no_checkout": False,
+        }
+        if branch:
+            clone_options["branch"] = branch
         Repo.clone_from(
-            github_url,
+            clone_url,
             destination,
-            depth=1,
-            no_checkout=False
+            **clone_options
         )
     except Exception as exc:
-        raise ValueError(f"Repository cloning failed: {exc}")
+        message = str(exc)
+        if access_token:
+            message = message.replace(access_token, "[REDACTED]")
+        raise ValueError(f"Repository cloning failed: {message}")
 
     return {
         "repository_id": repo_id,
@@ -99,6 +111,8 @@ def get_source_files(repository_path: str):
                 continue
 
     return files
+
+
 def get_repository_path(repository_id: str):
     import uuid
 

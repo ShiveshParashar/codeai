@@ -1,8 +1,8 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import FileResponse, HTMLResponse
+
 from app.dashboard.analytics_service import (
     get_repository_analytics,
 )
@@ -15,10 +15,8 @@ from app.dashboard.dependency_graph_service import (
 router = APIRouter(tags=["Dashboard"])
 
 BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
-templates = Jinja2Templates(
-    directory=str(BASE_DIR / "templates")
-)
 
 @router.get("/dashboard/analytics/{repository_id}")
 def repository_analytics(repository_id: str):
@@ -33,13 +31,14 @@ def repository_analytics(repository_id: str):
             detail=str(exc),
         )
 
+
 @router.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request):
-    return templates.TemplateResponse(
-        request=request,
-        name="index.html",
-        context={}
+    return FileResponse(
+        FRONTEND_DIST / "index.html"
     )
+
+
 @router.get("/dashboard/dependencies/{repository_id}")
 def dashboard_dependencies(repository_id: str):
     try:

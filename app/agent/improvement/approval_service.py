@@ -79,3 +79,4 @@ def approve_and_apply_patch(
         "file_path": file_path,
         "validation": validation
     }
+    

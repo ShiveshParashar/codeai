@@ -1,10 +1,18 @@
 from app.services.repository_service import get_repository_path
-from app.graph.neo4j_service import driver
+from app.graph.neo4j_service import driver, verify_connection
+import time
+
+_graph_cache = {}
+_GRAPH_CACHE_TTL_SECONDS = 30
 
 
 def get_dependency_graph(repository_id: str):
     # Verify that the repository exists locally.
     get_repository_path(repository_id)
+
+    cached = _graph_cache.get(repository_id)
+    if cached and time.monotonic() - cached["created_at"] < _GRAPH_CACHE_TTL_SECONDS:
+        return cached["graph"]
 
     nodes = []
     edges = []
@@ -16,127 +24,157 @@ def get_dependency_graph(repository_id: str):
 })
 
     if driver is None:
+        graph = build_static_dependency_graph(repository_id)
+        _graph_cache[repository_id] = {
+            "created_at": time.monotonic(),
+            "graph": graph,
+        }
+        return graph
+
+    if not verify_connection():
+        graph = build_static_dependency_graph(repository_id)
+        _graph_cache[repository_id] = {
+            "created_at": time.monotonic(),
+            "graph": graph,
+        }
+        return graph
+
+    try:
+        with driver.session() as session:
+
+            # 1. Fetch File nodes.
+            file_records = session.run(
+                """
+                MATCH (r:Repository {id: $repo_id})-[:CONTAINS]->(f:File)
+                RETURN DISTINCT f.id AS id, f.path AS path
+                """,
+                repo_id=repository_id
+            )
+
+            for record in file_records:
+                nodes.append({
+                    "id": record["id"],
+                    "label": record["path"] or "Unknown file",
+                    "group": "File",
+                    "title": record["path"] or "Unknown file"
+                })
+
+            # 2. Fetch Symbol nodes.
+            symbol_records = session.run(
+                """
+                MATCH (r:Repository {id: $repo_id})
+                      -[:CONTAINS]->(:File)
+                      -[:DEFINES]->(s:Symbol)
+                RETURN DISTINCT
+                    s.id AS id,
+                    s.name AS name,
+                    s.type AS type,
+                    s.start_line AS start_line,
+                    s.end_line AS end_line
+                """,
+                repo_id=repository_id
+            )
+
+            for record in symbol_records:
+                nodes.append({
+                    "id": record["id"],
+                    "label": record["name"] or "Unknown symbol",
+                    "group": "Symbol",
+                    "title": (
+                        f"Type: {record['type']}\n"
+                        f"Lines: {record['start_line']}-"
+                        f"{record['end_line']}"
+                    )
+                })
+
+            # 3. Fetch Repository -> File relationships.
+            contains_records = session.run(
+                """
+                MATCH (r:Repository {id: $repo_id})-[rel:CONTAINS]->(f:File)
+                RETURN DISTINCT r.id AS source, f.id AS target
+                """,
+                repo_id=repository_id
+            )
+
+            for record in contains_records:
+                edges.append({
+                    "from": record["source"],
+                    "to": record["target"],
+                    "label": "CONTAINS"
+                })
+
+            # 4. Fetch File -> Symbol relationships.
+            defines_records = session.run(
+                """
+                MATCH (r:Repository {id: $repo_id})
+                      -[:CONTAINS]->(f:File)
+                      -[:DEFINES]->(s:Symbol)
+                RETURN DISTINCT f.id AS source, s.id AS target
+                """,
+                repo_id=repository_id
+            )
+
+            for record in defines_records:
+                edges.append({
+                    "from": record["source"],
+                    "to": record["target"],
+                    "label": "DEFINES"
+                })
+
+            # 5. Fetch Symbol -> Symbol CALLS relationships.
+            calls_records = session.run(
+                """
+                MATCH (r:Repository {id: $repo_id})
+                      -[:CONTAINS]->(:File)
+                      -[:DEFINES]->(source:Symbol)
+
+                MATCH (r)-[:CONTAINS]->(:File)
+                      -[:DEFINES]->(target:Symbol)
+
+                MATCH (source)-[:CALLS]->(target)
+
+                RETURN DISTINCT
+                    source.id AS source,
+                    target.id AS target
+                """,
+                repo_id=repository_id
+            )
+
+            for record in calls_records:
+                edges.append({
+                    "from": record["source"],
+                    "to": record["target"],
+                    "label": "CALLS"
+                })
+
+    except Exception as e:
         return build_static_dependency_graph(repository_id)
-
-    with driver.session() as session:
-
-        # 1. Fetch File nodes.
-        file_records = session.run(
-            """
-            MATCH (r:Repository {id: $repo_id})-[:CONTAINS]->(f:File)
-            RETURN DISTINCT f.id AS id, f.path AS path
-            """,
-            repo_id=repository_id
-        )
-
-        for record in file_records:
-            nodes.append({
-                "id": record["id"],
-                "label": record["path"] or "Unknown file",
-                "group": "File",
-                "title": record["path"] or "Unknown file"
-            })
-
-        # 2. Fetch Symbol nodes.
-        symbol_records = session.run(
-            """
-            MATCH (r:Repository {id: $repo_id})
-                  -[:CONTAINS]->(:File)
-                  -[:DEFINES]->(s:Symbol)
-            RETURN DISTINCT
-                s.id AS id,
-                s.name AS name,
-                s.type AS type,
-                s.start_line AS start_line,
-                s.end_line AS end_line
-            """,
-            repo_id=repository_id
-        )
-
-        for record in symbol_records:
-            nodes.append({
-                "id": record["id"],
-                "label": record["name"] or "Unknown symbol",
-                "group": "Symbol",
-                "title": (
-                    f"Type: {record['type']}\n"
-                    f"Lines: {record['start_line']}-"
-                    f"{record['end_line']}"
-                )
-            })
-
-        # 3. Fetch Repository -> File relationships.
-        contains_records = session.run(
-            """
-            MATCH (r:Repository {id: $repo_id})-[rel:CONTAINS]->(f:File)
-            RETURN DISTINCT r.id AS source, f.id AS target
-            """,
-            repo_id=repository_id
-        )
-
-        for record in contains_records:
-            edges.append({
-                "from": record["source"],
-                "to": record["target"],
-                "label": "CONTAINS"
-            })
-
-        # 4. Fetch File -> Symbol relationships.
-        defines_records = session.run(
-            """
-            MATCH (r:Repository {id: $repo_id})
-                  -[:CONTAINS]->(f:File)
-                  -[:DEFINES]->(s:Symbol)
-            RETURN DISTINCT f.id AS source, s.id AS target
-            """,
-            repo_id=repository_id
-        )
-
-        for record in defines_records:
-            edges.append({
-                "from": record["source"],
-                "to": record["target"],
-                "label": "DEFINES"
-            })
-
-        # 5. Fetch Symbol -> Symbol CALLS relationships.
-        calls_records = session.run(
-            """
-            MATCH (r:Repository {id: $repo_id})
-                  -[:CONTAINS]->(:File)
-                  -[:DEFINES]->(source:Symbol)
-
-            MATCH (r)-[:CONTAINS]->(:File)
-                  -[:DEFINES]->(target:Symbol)
-
-            MATCH (source)-[:CALLS]->(target)
-
-            RETURN DISTINCT
-                source.id AS source,
-                target.id AS target
-            """,
-            repo_id=repository_id
-        )
-
-        for record in calls_records:
-            edges.append({
-                "from": record["source"],
-                "to": record["target"],
-                "label": "CALLS"
-            })
 
     if len(nodes) <= 1:
         return build_static_dependency_graph(repository_id)
 
-    return {
+    limited_nodes = nodes[:150]
+    kept_ids = {node["id"] for node in limited_nodes}
+    limited_edges = [edge for edge in edges if edge["from"] in kept_ids and edge["to"] in kept_ids][:600]
+
+    graph = {
         "repository_id": repository_id,
         "total_nodes": len(nodes),
         "total_edges": len(edges),
-        "nodes": nodes,
-        "edges": edges,
+        "rendered_nodes": len(limited_nodes),
+        "rendered_edges": len(limited_edges),
+        "nodes": limited_nodes,
+        "edges": limited_edges,
         "status": "neo4j",
-        "message": "Dependency graph loaded from Neo4j."
+        "message": "Dependency graph loaded from Neo4j.",
     }
+
+    _graph_cache[repository_id] = {
+        "created_at": time.monotonic(),
+        "graph": graph
+    }
+
+    return graph
 
 
 def build_static_dependency_graph(repository_id: str):
@@ -220,12 +258,24 @@ def build_static_dependency_graph(repository_id: str):
                     )
 
     nodes = list(nodes_by_id.values())
-    return {
+    limited_nodes = nodes[:150]
+    kept_ids = {node["id"] for node in limited_nodes}
+    limited_edges = [edge for edge in edges if edge["from"] in kept_ids and edge["to"] in kept_ids][:600]
+
+    graph = {
         "repository_id": repository_id,
         "total_nodes": len(nodes),
         "total_edges": len(edges),
-        "nodes": nodes,
-        "edges": edges,
+        "rendered_nodes": len(limited_nodes),
+        "rendered_edges": len(limited_edges),
+        "nodes": limited_nodes,
+        "edges": limited_edges,
         "status": "static_ast",
-        "message": "Dependency graph generated from Python AST analysis."
+        "message": "Dependency graph generated from Python AST analysis.",
     }
+
+    _graph_cache[repository_id] = {
+        "created_at": time.monotonic(),
+        "graph": graph,
+    }
+    return graph

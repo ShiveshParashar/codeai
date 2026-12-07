@@ -63,3 +63,31 @@ def repository_structure(repository_id: str):
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
+
+class RepoConnectorRequest(BaseModel):
+    github_url: HttpUrl
+    branch: str | None = None
+    access_token: str | None = None
+
+
+@router.post("/api/repo/connect")
+def connect_repo_compat(request: RepoConnectorRequest):
+    try:
+        result = clone_repository(
+            str(request.github_url),
+            branch=request.branch,
+            access_token=request.access_token,
+        )
+        source_files = get_source_files(result["repository_path"])
+        return {
+            "message": "Repository connected successfully",
+            "repository_id": result["repository_id"],
+            "repo_id": result["repository_id"],
+            "repo_name": str(request.github_url).rstrip("/").split("/")[-1],
+            "github_url": result["github_url"],
+            "branch": request.branch,
+            "total_files": len(source_files),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+

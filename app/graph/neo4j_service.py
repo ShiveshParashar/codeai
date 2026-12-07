@@ -1,4 +1,5 @@
 import os
+import time
 from dotenv import load_dotenv
 
 try:
@@ -25,14 +26,23 @@ if GraphDatabase is not None and all([
     )
 
 
+_connection_cache = {"checked_at": 0.0, "connected": False}
+
+
 def verify_connection():
     if driver is None:
         return False
 
+    now = time.monotonic()
+    if now - _connection_cache["checked_at"] < 30:
+        return bool(_connection_cache["connected"])
+
     try:
         driver.verify_connectivity()
+        _connection_cache.update(checked_at=now, connected=True)
         return True
     except Exception:
+        _connection_cache.update(checked_at=now, connected=False)
         return False
 
 

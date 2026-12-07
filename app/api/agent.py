@@ -47,3 +47,29 @@ def investigate(
             status_code=500,
             detail=f"Agent investigation failed: {str(exc)}",
         )
+
+
+class AgentChatRequest(BaseModel):
+    question: str = Field(..., min_length=5, max_length=1000)
+    repo_id: str
+
+
+@router.post("/api/agent/chat")
+def agent_chat(request: AgentChatRequest):
+    response = investigate(
+        request.repo_id,
+        InvestigationRequest(question=request.question),
+    )
+
+    references = []
+    for file_path in response.get("files_inspected", []):
+        references.append({"name": file_path, "path": file_path, "type": "file"})
+
+    return {
+        "repo_id": request.repo_id,
+        "answer": response.get("result", ""),
+        "response": response.get("result", ""),
+        "sources": references,
+        "references": references,
+        "selected_tools": response.get("selected_tools", []),
+    }
