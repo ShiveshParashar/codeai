@@ -71,6 +71,18 @@ def _get_client():
     return _client
 
 
+# gpt-oss models "think" before answering; "low" is much faster and cheaper and is
+# plenty for reading code. Set GROQ_REASONING_EFFORT=medium|high for harder questions.
+REASONING_EFFORT = os.getenv("GROQ_REASONING_EFFORT", "low")
+
+
+def reasoning_kwargs(model: str) -> dict:
+    """Extra request arguments that cut thinking time on reasoning models."""
+    if "gpt-oss" in model and REASONING_EFFORT:
+        return {"reasoning_effort": REASONING_EFFORT}
+    return {}
+
+
 _sleep = time.sleep
 MAX_RATE_LIMIT_RETRIES = 3
 MAX_RATE_LIMIT_WAIT = 45.0
@@ -141,6 +153,7 @@ def _chat_completion(
         response = create_with_retry(
             client,
             model=model_name,
+            **reasoning_kwargs(model_name),
             messages=[
                 {"role": "system", "content": system_prompt},
                 *_history_messages(history),

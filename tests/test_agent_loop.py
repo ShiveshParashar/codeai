@@ -329,3 +329,86 @@ def test_grep_records_one_source_per_file(tools):
     tools.run("grep", {"pattern": r"helper\("})
     paths = [s["file_path"] for s in tools.sources]
     assert len(paths) == len(set(paths))
+
+
+# ---------- speed: fast path + reasoning effort ----------
+
+def _wire(monkeypatch, intent, context):
+    """Stub the context builder and record whether the agent or one-shot ran."""
+    ran = []
+    monkeypatch.setattr(agent_service, "ensure_profile", lambda _id: {"files": ["src/service.py"]})
+    monkeypatch.setattr(agent_service, "classify_question", lambda q, p=None: intent)
+    monkeypatch.setattr(agent_service, "build_context", lambda *a, **k: (context, [], intent))
+    monkeypatch.setattr(agent_loop, "run_agent", lambda *a, **k: ran.append("agent") or {"answer": "agent", "steps": [], "sources": []})
+    monkeypatch.setattr("app.services.llm_service.generate_answer", lambda q, c, history=None: ran.append("one-shot") or "one-shot answer")
+    return ran
+
+
+@pytest.mark.parametrize("intent", ["overview", "setup", "stats"])
+def test_overview_setup_and_stats_take_one_model_call(monkeypatch, intent):
+    ran = _wire(monkeypatch, intent, "profile + readme")
+    out = agent_service.answer_question("rid", "tell me about it")
+    assert ran == ["one-shot"] and out["answer"] == "one-shot answer" and out["steps"] == []
+
+
+def test_whole_file_questions_take_one_model_call(monkeypatch):
+    ran = _wire(monkeypatch, "file", "FUNCTIONS...\n\nFULL FILE src/service.py:\ndef run(): ...")
+    agent_service.answer_question("rid", "explain src/service.py")
+    assert ran == ["one-shot"]
+
+
+def test_truncated_file_questions_still_use_the_agent(monkeypatch):
+    ran = _wire(monkeypatch, "file", "FULL FILE big.py:\n...\n...[file truncated]")
+    agent_service.answer_question("rid", "explain big.py")
+    assert ran == ["agent"]
+
+
+@pytest.mark.parametrize("intent", ["code", "functions", "relations"])
+def test_open_ended_code_questions_still_investigate(monkeypatch, intent):
+    ran = _wire(monkeypatch, intent, "some context")
+    agent_service.answer_question("rid", "how does it work?")
+    assert ran == ["agent"]
+
+
+def test_fast_path_can_be_disabled(monkeypatch):
+    monkeypatch.setenv("AGENT_FAST_PATH", "0")
+    ran = _wire(monkeypatch, "overview", "profile + readme")
+    agent_service.answer_question("rid", "tell me about it")
+    assert ran == ["agent"]
+
+
+def test_reasoning_effort_is_low_only_for_reasoning_models(monkeypatch):
+    from app.services import llm_service
+
+    monkeypatch.setattr(llm_service, "REASONING_EFFORT", "low")
+    assert llm_service.reasoning_kwargs("openai/gpt-oss-120b") == {"reasoning_effort": "low"}
+    assert llm_service.reasoning_kwargs("llama-3.3-70b-versatile") == {}
+    monkeypatch.setattr(llm_service, "REASONING_EFFORT", "")
+    assert llm_service.reasoning_kwargs("openai/gpt-oss-120b") == {}
+
+
+def test_agent_requests_carry_the_reasoning_setting(tools, monkeypatch):
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    client = FakeClient([_reply(calls=[_call("1", "list_dir", path="")]), _reply(content="done")])
+    monkeypatch.setattr(agent_loop, "_get_client", lambda: client)
+    agent_loop.run_agent("rid", "q", "ctx")
+    assert all(r["reasoning_effort"] == "low" for r in client.requests)
+
+
+def test_provider_rate_limits_become_a_friendly_429(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    monkeypatch.setattr("app.api.agent.get_repository_path", lambda _id: "/tmp")
+
+    def limited(*a, **k):
+        raise RateLimited("Rate limit reached on tokens per day (TPD). Please try again in 2m17.8s.")
+
+    monkeypatch.setattr(agent_service, "answer_question", limited)
+    response = TestClient(app).post("/api/agent/chat", json={
+        "repo_id": "12345678-1234-1234-1234-123456789abc", "question": "explain the project",
+    })
+    assert response.status_code == 429
+    detail = response.json()["detail"]
+    assert "token limit" in detail and "about 2 minutes" in detail and "Traceback" not in detail

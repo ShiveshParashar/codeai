@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Moon, Sun, GitFork, FolderGit2, Search, Bot, Printer, Download, Check, Send, ChevronRight, LoaderCircle } from 'lucide-react'
+import { Moon, Sun, GitFork, FolderGit2, Search, Bot, Printer, Download, RefreshCw, Check, Send, ChevronRight, LoaderCircle } from 'lucide-react'
 import 'highlight.js/styles/github-dark.css'
 import type { GraphEdge, GraphNode } from './DependencyGraph'
 
@@ -11,6 +11,7 @@ const DependencyGraph = lazy(() => import('./DependencyGraph'))
 
 type Tab = 'connect' | 'filter' | 'agent'
 type Step = { tool: string; input: string }
+type CycleSummary = { status: string; counts: { imports: number; calls: number; recursion: number }; cycles: { kind: string; size: number; example: string[] }[]; truncated: boolean }
 type ChatMessage = { role: 'user' | 'assistant'; content: string; sources?: Source[]; steps?: Step[] }
 type Source = { name?: string; path?: string; type?: string }
 
@@ -53,6 +54,7 @@ function App() {
   const [filterError, setFilterError] = useState('')
   const [filteredGraph, setFilteredGraph] = useState<{ nodes: GraphNode[]; edges: GraphEdge[]; targets?: string[] }>({ nodes: [], edges: [] })
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null)
+  const [cycleSummary, setCycleSummary] = useState<CycleSummary | null>(null)
   const [selectedSymbol, setSelectedSymbol] = useState<GraphNode | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [question, setQuestion] = useState('')
@@ -90,6 +92,18 @@ function App() {
     nodes: [...new Map([...previous.nodes, ...nodes].map(node => [node.id, node])).values()],
     edges: [...new Map([...previous.edges, ...edges].map(edge => [`${edge.from}->${edge.to}`, edge])).values()],
   })
+
+  const findCycles = async () => {
+    if (!repoId) { setFilterError('Connect a repository first.'); return }
+    setFilterLoading(true); setFilterError(''); setSelectedNode(null); setQuery('cycles')
+    try {
+      const data = await requestJson(`/api/graph/cycles?repo_id=${encodeURIComponent(repoId)}`, undefined, 120000)
+      setCycleSummary({ status: data.status, counts: data.counts, cycles: data.cycles || [], truncated: Boolean(data.truncated) })
+      setFilteredGraph({ nodes: data.nodes || [], edges: data.edges || [], targets: data.targets || [] })
+    } catch (error) {
+      setCycleSummary(null); setFilteredGraph({ nodes: [], edges: [] }); setFilterError(error instanceof Error ? error.message : 'Unable to analyse cycles')
+    } finally { setFilterLoading(false) }
+  }
 
   const printFilteredGraph = () => {
     const image = filterExport.current?.()
@@ -198,7 +212,7 @@ function App() {
     const value = filterQuery.trim()
     if (!value) { setFilterError('Enter a file name or function name.'); return }
     if (!repoId) { setFilterError('Connect a repository first.'); return }
-    setQuery(value); setFilterLoading(true); setFilterError(''); setSelectedNode(null)
+    setQuery(value); setFilterLoading(true); setFilterError(''); setSelectedNode(null); setCycleSummary(null)
     try {
       const data = await requestJson(`/api/graph/filter?repo_id=${encodeURIComponent(repoId)}&query=${encodeURIComponent(value)}`)
       if (data.status === 'no_results' || !data.nodes?.length) {
@@ -258,7 +272,7 @@ function App() {
           </aside>
           <div className="graph-column">{repoId && <div className="summary-grid"><div className="summary-card"><span>Repository</span><strong>{repoName}</strong></div><div className="summary-card"><span>Files</span><strong>{summary.files}</strong></div><div className="summary-card"><span>Folders</span><strong>{summary.folders}</strong></div></div>}{selectedSymbol && <div className="symbol-bar"><div><strong>{selectedSymbol.label}</strong> <span>{selectedSymbol.type} · {selectedSymbol.path}</span></div><button className="primary-button" onClick={() => explainNode(selectedSymbol)}><Bot size={15} />Explain this {selectedSymbol.type}</button></div>}<div className="graph-card"><div className="card-header"><div><h2>Dependency Graph</h2><p>Click a folder or file to expand it</p></div><Legend /></div>{fullGraph.nodes.length ? <div className="graph-scroll"><Suspense fallback={<LoadingState />}><DependencyGraph dark={dark} nodes={displayNodes} edges={fullGraph.edges} expandedIds={expanded} onNodeClick={onToggleNode} /></Suspense></div> : <EmptyState icon={<FolderGit2 size={26} />} title="No graph loaded" text="Connect a repository to render its dependency graph." />}</div></div>
         </section>}
-        {tab === 'filter' && <section className="filter-page"><div className="filter-card"><div><div className="eyebrow">Relationship analysis</div><h1>Dependency Search</h1></div><div className="filter-bar"><input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') runFilter() }} placeholder="Enter file name or function name" /><button className="primary-button" onClick={() => runFilter()} disabled={filterLoading}>{filterLoading ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />}Filter</button><button className="secondary-button" onClick={printFilteredGraph} disabled={filterLoading || !filteredGraph.nodes.length} title="Print the filtered graph"><Printer size={17} />Print graph</button><button className="secondary-button" onClick={downloadFilteredGraph} disabled={filterLoading || !filteredGraph.nodes.length} title="Download the filtered graph as a PNG image"><Download size={17} />Download</button></div>{filterError && <div className="status error">{filterError}</div>}</div><div className="legend sticky-legend"><Legend /></div><div className="filter-layout"><div className="graph-card graph-card-large">{filterLoading ? <LoadingState /> : <Suspense fallback={<LoadingState />}>{filteredGraph.nodes.length ? <div className="graph-scroll"><DependencyGraph dark={dark} nodes={filteredDisplayNodes} edges={filteredGraph.edges} targets={filteredGraph.targets} exportRef={filterExport} onNodeClick={setSelectedNode} /></div> : <EmptyState icon={<Search size={26} />} title="Search dependencies" text="Enter a file or function name to inspect its relationship path." />}</Suspense>}</div><aside className="details-panel">{selectedNode ? <><h2>Node Details</h2>{(selectedNode.type === 'function' || selectedNode.type === 'class') && <button className="primary-button" onClick={() => explainNode(selectedNode)}><Bot size={15} />Explain this {selectedNode.type}</button>}<dl><dt>Name</dt><dd>{selectedNode.label || selectedNode.name || selectedNode.id}</dd><dt>Type</dt><dd>{selectedNode.type || selectedNode.group || 'Unknown'}</dd><dt>Path</dt><dd>{selectedNode.path || selectedNode.folderPath || selectedNode.title || '—'}</dd>{selectedNode.type !== 'folder' && selectedNode.type !== 'repository' && <><dt>Folder</dt><dd>{(() => { const p = String(selectedNode.folderPath ?? ((selectedNode.path || '').includes('/') ? (selectedNode.path || '').split('/').slice(0, -1).join('/') : '')); return p || 'Repository root' })()}</dd></>}<dt>Dependencies</dt><dd>{outgoing.length ? <ul className="detail-list">{outgoing.map((name, i) => <li key={i}>{name}</li>)}</ul> : 'None'}</dd><dt>Dependents</dt><dd>{incoming.length ? <ul className="detail-list">{incoming.map((name, i) => <li key={i}>{name}</li>)}</ul> : 'None'}</dd></dl></> : <><h2>Node Details</h2><p className="muted">Click a node to inspect its path, dependencies, and dependents.</p></>}</aside></div></section>}
+        {tab === 'filter' && <section className="filter-page"><div className="filter-card"><div><div className="eyebrow">Relationship analysis</div><h1>Dependency Search</h1></div><div className="filter-bar"><input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') runFilter() }} placeholder="Enter file name or function name" /><button className="primary-button" onClick={() => runFilter()} disabled={filterLoading}>{filterLoading ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />}Filter</button><button className="secondary-button" onClick={printFilteredGraph} disabled={filterLoading || !filteredGraph.nodes.length} title="Print the filtered graph"><Printer size={17} />Print graph</button><button className="secondary-button" onClick={downloadFilteredGraph} disabled={filterLoading || !filteredGraph.nodes.length} title="Download the filtered graph as a PNG image"><Download size={17} />Download</button><button className="secondary-button" onClick={findCycles} disabled={filterLoading} title="Find circular imports and call loops"><RefreshCw size={17} />Find cycles</button></div>{filterError && <div className="status error">{filterError}</div>}</div>{cycleSummary && <CycleBanner summary={cycleSummary} />}<div className="legend sticky-legend"><Legend /></div><div className="filter-layout"><div className="graph-card graph-card-large">{filterLoading ? <LoadingState /> : <Suspense fallback={<LoadingState />}>{filteredGraph.nodes.length ? <div className="graph-scroll"><DependencyGraph dark={dark} nodes={filteredDisplayNodes} edges={filteredGraph.edges} targets={filteredGraph.targets} exportRef={filterExport} onNodeClick={setSelectedNode} /></div> : <EmptyState icon={<Search size={26} />} title="Search dependencies" text="Enter a file or function name to inspect its relationship path." />}</Suspense>}</div><aside className="details-panel">{selectedNode ? <><h2>Node Details</h2>{(selectedNode.type === 'function' || selectedNode.type === 'class') && <button className="primary-button" onClick={() => explainNode(selectedNode)}><Bot size={15} />Explain this {selectedNode.type}</button>}<dl><dt>Name</dt><dd>{selectedNode.label || selectedNode.name || selectedNode.id}</dd><dt>Type</dt><dd>{selectedNode.type || selectedNode.group || 'Unknown'}</dd><dt>Path</dt><dd>{selectedNode.path || selectedNode.folderPath || selectedNode.title || '—'}</dd>{selectedNode.type !== 'folder' && selectedNode.type !== 'repository' && <><dt>Folder</dt><dd>{(() => { const p = String(selectedNode.folderPath ?? ((selectedNode.path || '').includes('/') ? (selectedNode.path || '').split('/').slice(0, -1).join('/') : '')); return p || 'Repository root' })()}</dd></>}<dt>Dependencies</dt><dd>{outgoing.length ? <ul className="detail-list">{outgoing.map((name, i) => <li key={i}>{name}</li>)}</ul> : 'None'}</dd><dt>Dependents</dt><dd>{incoming.length ? <ul className="detail-list">{incoming.map((name, i) => <li key={i}>{name}</li>)}</ul> : 'None'}</dd></dl></> : <><h2>Node Details</h2><p className="muted">Click a node to inspect its path, dependencies, and dependents.</p></>}</aside></div></section>}
         {tab === 'agent' && <section className="chat-page"><div className="chat-header"><div><div className="eyebrow">Repository assistant</div><h1>AI Engineering Agent</h1></div><button className="secondary-button" onClick={() => setMessages([])}>Clear chat</button></div>{!repoId ? <div className="chat-disabled"><Bot size={28} /><h2>Connect a repo first</h2><p className="muted">Connect a repository before asking questions.</p><button className="primary-button" onClick={() => setTab('connect')}>Go to connector</button></div> : <><div className="chat-messages">{messages.length === 0 && <div className="starter-state"><h2>What would you like to investigate?</h2><div className="starter-grid">{['Explain the project structure', 'Where is the main entry point?', 'What are the key dependencies?'].map(starter => <button key={starter} onClick={() => setQuestion(starter)}>{starter}<ChevronRight size={15} /></button>)}</div></div>}{messages.map((message, index) => <ChatBubble key={index} message={message} onSource={name => { setQuery(name); setTab('filter'); runFilter(name) }} />)}{chatLoading && <div className="typing"><span /><span /><span /></div>}</div><div className="chat-compose"><textarea value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={handleChatKey} placeholder="Ask about this repository…" /><button className="send-button" onClick={() => sendMessage()} disabled={chatLoading || !question.trim()}><Send size={18} /></button></div></>}</section>}
       </main>
     </div>
@@ -277,6 +291,18 @@ const uniqueSources = (sources: Source[]) => [...new Map(sources.map(source => [
 const STEP_LABELS: Record<string, string> = { list_dir: 'Listed folder', read_file: 'Read file', grep: 'Searched code', find_symbol: 'Found definition', call_graph: 'Checked call graph', semantic_search: 'Semantic search' }
 
 function cleanupRepo(id: string) { fetch('/api/repo/cleanup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo_id: id }), keepalive: true }).catch(() => undefined) }
+
+function CycleBanner({ summary }: { summary: CycleSummary }) {
+  const { imports, calls } = summary.counts
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+  const chain = (example: string[]) => example.map(item => item.split(' (')[0]).join(' → ')
+  if (summary.status === 'no_cycles') return <div className="cycle-banner ok"><b>No circular dependencies found.</b> No import loops between files and no call loops between functions.</div>
+  return <div className="cycle-banner warn">
+    <div><b>{[imports ? plural(imports, 'import cycle') : '', calls ? plural(calls, 'call cycle') : ''].filter(Boolean).join(' · ')}</b> found. Red dashed lines are the edges that form a loop.</div>
+    <ul>{summary.cycles.slice(0, 6).map((cycle, index) => <li key={index}><span className={`cycle-kind ${cycle.kind}`}>{cycle.kind === 'imports' ? 'imports' : 'calls'}</span><code>{chain(cycle.example)}</code>{cycle.size > 2 && <em>{cycle.size} members</em>}</li>)}</ul>
+    <small>Imports inside functions (lazy) are not counted as cycles. Call cycles come from name-based analysis and can include false positives.{summary.truncated ? ' Showing the first 150 nodes.' : ''}</small>
+  </div>
+}
 
 function Legend() { const nodes = [['Repository', '#ef4444'], ['Folder', '#14b8a6'], ['File', '#3b82f6'], ['Class', '#ec4899'], ['Function', '#8b5cf6'], ['Target', '#f59e0b']]; const edges = [['contains', '#94a3b8'], ['defines', '#22c55e'], ['imports', '#3b82f6'], ['calls', '#f97316']]; return <div className="legend">{nodes.map(([label, color]) => <span key={label}><i className="legend-node" style={{ background: color }} />{label}</span>)}{edges.map(([label, color]) => <span key={label}><i className="legend-edge" style={{ background: color }} />{label}</span>)}<span><i className="legend-cycle" />cycle</span></div> }
 function EmptyState({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) { return <div className="empty-state"><div>{icon}</div><h2>{title}</h2><p>{text}</p></div> }

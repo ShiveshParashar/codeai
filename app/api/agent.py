@@ -68,6 +68,18 @@ def agent_chat(request: AgentChatRequest):
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:
+        if getattr(exc, "status_code", None) == 429:
+            from app.services.llm_service import _retry_delay
+
+            minutes = max(1, round(_retry_delay(exc) / 60)) if "try again in" in str(exc) else None
+            when = f" Try again in about {minutes} minute{'s' if minutes != 1 else ''}." if minutes else " Try again shortly."
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    "The AI provider's token limit was reached (your Groq plan's per-minute "
+                    "or daily allowance)." + when
+                ),
+            )
         raise HTTPException(
             status_code=500,
             detail=f"Agent chat failed: {str(exc)}",

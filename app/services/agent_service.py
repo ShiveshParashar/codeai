@@ -409,6 +409,22 @@ def build_context(
     return "\n\n".join(parts), sources, intent
 
 
+_ONE_SHOT_INTENTS = {"stats", "overview", "setup"}
+
+
+def _evidence_is_complete(intent: str, context: str) -> bool:
+    """True when the gathered evidence already answers the question on its own.
+
+    Overview/setup/stats questions are answered from the profile, docs and code
+    map. A file question qualifies only if the whole file was included.
+    """
+    if intent in _ONE_SHOT_INTENTS:
+        return True
+    if intent == "file":
+        return "FULL FILE " in context and "[file truncated]" not in context
+    return False
+
+
 def _merge_sources(*groups: list[dict], limit: int = 14) -> list[dict]:
     seen = set()
     merged = []
@@ -438,6 +454,19 @@ def answer_question(
     from app.services.llm_service import generate_answer
 
     agent_enabled = os.getenv("AGENT_TOOLS", "1") != "0"
+    fast_path = os.getenv("AGENT_FAST_PATH", "1") != "0"
+
+    # Questions whose evidence is fully gathered up front need ONE model call,
+    # not an investigation loop: stats, overview, setup, and whole-file questions.
+    profile = ensure_profile(repository_id)
+    planned_intent = classify_question(question, profile)
+
+    if agent_enabled and fast_path and planned_intent in _ONE_SHOT_INTENTS | {"file"}:
+        context, sources, intent = build_context(repository_id, question, history)
+        if _evidence_is_complete(intent, context):
+            answer = generate_answer(question, context, history=history)
+            return {"answer": answer, "sources": sources, "intent": intent, "steps": []}
+
     context, sources, intent = build_context(
         repository_id, question, history,
         budget=_agent_context_budget() if agent_enabled else CONTEXT_CHAR_BUDGET,

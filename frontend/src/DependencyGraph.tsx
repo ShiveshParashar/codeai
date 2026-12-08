@@ -26,6 +26,7 @@ export type GraphEdge = {
   to: string
   label?: string
   is_cycle?: boolean
+  lazy?: boolean
 }
 
 type Props = {
@@ -58,17 +59,18 @@ export default function DependencyGraph({ nodes, edges, targets = [], expandedId
     if (!containerRef.current) return
 
     const targetIds = new Set(targets.length ? targets : nodes.filter(n => n.isTarget).map(n => n.id))
-    const edgeMap = new Map<string, { edge: GraphEdge; relations: string[] }>()
+    const edgeMap = new Map<string, { edge: GraphEdge; relations: string[]; cycle: boolean }>()
 
     edges.forEach(edge => {
       if (edge.from === edge.to) return
 
       const key = `${edge.from}|||${edge.to}`
       const relation = (edge.label || 'related').toLowerCase()
-      if (!edgeMap.has(key)) edgeMap.set(key, { edge, relations: [relation] })
+      if (!edgeMap.has(key)) edgeMap.set(key, { edge, relations: [relation], cycle: Boolean(edge.is_cycle) })
       else {
         const item = edgeMap.get(key)!
         if (!item.relations.includes(relation)) item.relations.push(relation)
+        item.cycle = item.cycle || Boolean(edge.is_cycle)
       }
     })
 
@@ -100,7 +102,7 @@ export default function DependencyGraph({ nodes, edges, targets = [], expandedId
       }
     })
 
-    edgeMap.forEach(({ edge, relations }) => {
+    edgeMap.forEach(({ edge, relations, cycle }) => {
       const relation = relations.includes('contains') ? 'contains'
         : relations.includes('defines') ? 'defines'
         : relations.includes('imports') ? 'imports'
@@ -112,7 +114,8 @@ export default function DependencyGraph({ nodes, edges, targets = [], expandedId
           source: edge.from,
           target: edge.to,
           relation,
-          cycle: Boolean(edge.is_cycle),
+          cycle,
+          lazy: Boolean(edge.lazy),
         },
       })
     })
@@ -139,7 +142,8 @@ export default function DependencyGraph({ nodes, edges, targets = [], expandedId
         { selector: "edge[relation = 'defines']", style: { 'line-color': '#22c55e', 'target-arrow-color': '#22c55e' } },
         { selector: "edge[relation = 'imports']", style: { 'line-color': '#3b82f6', 'target-arrow-color': '#3b82f6' } },
         { selector: "edge[relation = 'calls']", style: { 'line-color': '#f97316', 'target-arrow-color': '#f97316' } },
-        { selector: 'edge[?cycle]', style: { 'line-style': 'dashed', 'line-color': '#ef4444', 'target-arrow-color': '#ef4444' } },
+        { selector: 'edge[?lazy]', style: { 'line-style': 'dotted' } },
+        { selector: 'edge[?cycle]', style: { 'line-style': 'dashed', 'line-color': '#ef4444', 'target-arrow-color': '#ef4444', 'width': 2.6, 'z-index': 10 } },
       ] as any),
       userZoomingEnabled: false,
       userPanningEnabled: false,
@@ -160,10 +164,17 @@ export default function DependencyGraph({ nodes, edges, targets = [], expandedId
       cy.resize()
       cy.pan({ x: (width - bbox.w) / 2 - bbox.x1, y: 40 - bbox.y1 })
 
-      // Wider than the panel: start centred (the root sits mid-graph), then leave scrolling to the user.
+      // Wider than the panel: open on the root (or the matched nodes), not the geometric
+      // middle, which in a wide hierarchy can be empty. After that the user scrolls freely.
       const scroller = container.parentElement
       if (scroller && width > available) {
-        if (!scrolledRef.current) scroller.scrollLeft = (width - available) / 2
+        if (!scrolledRef.current) {
+          const focus = cy.nodes("[type = 'Repository']").first()
+          const anchor = focus.nonempty() ? focus : cy.nodes('[?target]').first()
+          const renderedX = anchor.nonempty() ? anchor.renderedPosition().x : width / 2
+          scroller.scrollLeft = Math.max(0, Math.min(width - available, renderedX - available / 2))
+          scroller.scrollTop = 0
+        }
         scrolledRef.current = true
       } else {
         scrolledRef.current = false

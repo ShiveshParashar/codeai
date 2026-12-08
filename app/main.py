@@ -181,6 +181,17 @@ def api_repo_graph_children(repo_id: str, parent_id: str, offset: int = 0):
         raise HTTPException(status_code=404, detail=str(exc))
 
 
+@app.get("/api/graph/cycles")
+def api_graph_cycles(repo_id: str):
+    """Circular dependencies: import cycles between files and (approximate) call cycles."""
+    from app.dashboard.dependency_graph_service import get_cycles_graph
+
+    try:
+        return get_cycles_graph(repo_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
 @app.get("/api/graph/filter")
 def api_graph_filter(repo_id: str, query: str):
     from app.dashboard.dependency_graph_service import filter_repository_graph

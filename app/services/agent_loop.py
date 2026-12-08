@@ -10,6 +10,7 @@ from app.services.llm_service import (
     _get_client,
     _history_messages,
     create_with_retry,
+    reasoning_kwargs,
 )
 
 logger = logging.getLogger(__name__)
@@ -140,6 +141,7 @@ def _answer_from_evidence(client, model, question, initial_context, evidence, hi
     response = create_with_retry(
         client,
         model=model,
+        **reasoning_kwargs(model),
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             *_history_messages(history),
@@ -229,6 +231,7 @@ def run_agent(
             response = create_with_retry(
                 client,
                 model=model,
+                **reasoning_kwargs(model),
                 messages=messages,
                 tools=TOOLS,
                 tool_choice="auto",

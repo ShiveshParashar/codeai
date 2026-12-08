@@ -7,6 +7,7 @@ from app.services.repository_service import get_repository_path
 _graph_cache = {}
 _GRAPH_CACHE_TTL_SECONDS = 1800
 MAX_FILTER_MATCHES = 150
+MAX_IMPORT_NEIGHBOURS = 40
 
 _GROUP_ORDER = {
     "Repository": 0,
@@ -132,6 +133,16 @@ def filter_dependency_graph_with_ancestors(graph, query):
             ).add(str(edge["to"]))
 
     included_ids = set(matched_ids)
+
+    # Files that import / are imported by a matched file.
+    import_neighbours = 0
+    for edge in all_edges:
+        if edge.get("label") != "IMPORTS" or import_neighbours >= MAX_IMPORT_NEIGHBOURS:
+            continue
+        src, dst = str(edge["from"]), str(edge["to"])
+        if src in matched_ids or dst in matched_ids:
+            included_ids.update((src, dst))
+            import_neighbours += 1
 
     for matched_id in matched_ids:
         node = nodes_by_id.get(matched_id, {})
@@ -276,12 +287,145 @@ def _load_full_graph(repository_id):
         _annotate_nodes(graph["nodes"])
     )
 
+    try:
+        _enrich_with_imports_and_cycles(graph, repository_id)
+    except Exception as exc:  # never let analysis break the graph itself
+        print("Import/cycle analysis failed:", exc)
+        graph.setdefault("cycles", [])
+
     _graph_cache[repository_id] = {
         "created_at": time.monotonic(),
         "graph": graph,
     }
 
     return graph
+
+
+def _enrich_with_imports_and_cycles(graph, repository_id):
+    """Add file-to-file IMPORTS edges and flag every edge that sits on a cycle.
+
+    Import cycles ignore "lazy" imports (inside functions), which do not loop at
+    import time. Call cycles come from a name-based call graph, so they are
+    approximate and reported separately.
+    """
+    from app.services.import_graph import (
+        build_import_edges,
+        example_cycle,
+        strongly_connected_components,
+    )
+
+    nodes = graph["nodes"]
+    edges = graph["edges"]
+    def describe(node):
+        if node.get("type") in ("file", "folder", "repository"):
+            return node.get("path") or node.get("label") or str(node["id"])
+        name = node.get("label") or str(node["id"])
+        return f"{name} ({node['path']})" if node.get("path") else name
+
+    labels = {str(n["id"]): describe(n) for n in nodes}
+
+    if not any(e["label"] == "IMPORTS" for e in edges):
+        file_ids = {n["path"]: n["id"] for n in nodes if n.get("type") == "file" and n.get("path")}
+        if file_ids:
+            root = Path(get_repository_path(repository_id)).resolve()
+            edges.extend(build_import_edges(root, file_ids))
+
+    cycles = []
+
+    def analyse(kind, selected):
+        adjacency = {}
+        for edge in selected:
+            adjacency.setdefault(str(edge["from"]), set()).add(str(edge["to"]))
+            adjacency.setdefault(str(edge["to"]), set())
+
+        in_cycle = {}
+        for component in strongly_connected_components(adjacency):
+            for member in component:
+                in_cycle[member] = len(cycles)
+            cycles.append({
+                "kind": kind,
+                "size": len(component),
+                "members": sorted(component),
+                "labels": sorted(labels.get(m, m) for m in component),
+                "example": [labels.get(m, m) for m in example_cycle(component, adjacency)],
+            })
+
+        for edge in selected:
+            src, dst = str(edge["from"]), str(edge["to"])
+            if src in in_cycle and in_cycle.get(dst) == in_cycle[src]:
+                edge["is_cycle"] = True
+
+    analyse("imports", [e for e in edges if e["label"] == "IMPORTS" and not e.get("lazy")])
+    # The call graph links calls to definitions by name, so dunder methods such as
+    # `super().__init__()` match every `__init__` in a file and invent cycles.
+    names = {str(n["id"]): str(n.get("label") or "") for n in nodes}
+
+    def is_dunder(node_id):
+        name = names.get(str(node_id), "").rsplit(".", 1)[-1]
+        return len(name) > 4 and name.startswith("__") and name.endswith("__")
+
+    analyse("calls", [
+        e for e in edges
+        if e["label"] == "CALLS" and e["from"] != e["to"]
+        and not is_dunder(e["from"]) and not is_dunder(e["to"])
+    ])
+
+    for edge in edges:
+        if edge["label"] == "CALLS" and edge["from"] == edge["to"]:
+            edge["is_cycle"] = True
+            cycles.append({
+                "kind": "recursion", "size": 1, "members": [str(edge["from"])],
+                "labels": [labels.get(str(edge["from"]), str(edge["from"]))],
+                "example": [labels.get(str(edge["from"]), str(edge["from"]))] * 2,
+            })
+
+    order = {"imports": 0, "calls": 1, "recursion": 2}
+    cycles.sort(key=lambda c: (order[c["kind"]], -c["size"], c["labels"][0]))
+    graph["cycles"] = cycles
+    graph["total_edges"] = len(edges)
+
+
+MAX_CYCLE_VIEW_NODES = 150
+
+
+def get_cycles_graph(repository_id):
+    """Only the nodes and edges that sit on a cycle, plus a readable summary."""
+    get_repository_path(repository_id)
+    graph = _load_full_graph(repository_id)
+    cycles = graph.get("cycles", [])
+    # Recursion is a single function calling itself: noise in a graph view.
+    shown = [c for c in cycles if c["kind"] != "recursion"]
+
+    members = []
+    for cycle in shown:
+        for member in cycle["members"]:
+            if member not in members and len(members) < MAX_CYCLE_VIEW_NODES:
+                members.append(member)
+    member_set = set(members)
+
+    nodes = [
+        {**n, "isTarget": True}
+        for n in graph.get("nodes", []) if str(n["id"]) in member_set
+    ]
+    edges = [
+        e for e in graph.get("edges", [])
+        if e.get("is_cycle") and str(e["from"]) in member_set and str(e["to"]) in member_set
+    ]
+
+    counts = {kind: sum(1 for c in cycles if c["kind"] == kind) for kind in ("imports", "calls", "recursion")}
+    return {
+        "repo_id": repository_id,
+        "status": "ok" if shown else "no_cycles",
+        "nodes": _order_nodes(nodes),
+        "edges": edges,
+        "targets": sorted(member_set),
+        "counts": counts,
+        "cycles": [
+            {"kind": c["kind"], "size": c["size"], "example": c["example"]}
+            for c in shown[:25]
+        ],
+        "truncated": len(members) >= MAX_CYCLE_VIEW_NODES,
+    }
 
 
 def _annotate_nodes(nodes):
