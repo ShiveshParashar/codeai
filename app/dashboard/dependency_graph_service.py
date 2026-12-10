@@ -624,6 +624,22 @@ def _build_neo4j_graph(repository_id):
                     "label": "CALLS",
                 })
 
+            # 7. File -> File imports (stored by the Neo4j sync)
+            for record in session.run(
+                """
+                MATCH (a:File {repository_id: $repo_id})
+                      -[r:IMPORTS]->(b:File {repository_id: $repo_id})
+                RETURN a.id AS source, b.id AS target, r.lazy AS lazy
+                """,
+                repo_id=repository_id,
+            ):
+                edges.append({
+                    "from": record["source"],
+                    "to": record["target"],
+                    "label": "IMPORTS",
+                    "lazy": bool(record["lazy"]),
+                })
+
     except Exception as exc:
         print("Neo4j graph loading failed:", exc)
         return None

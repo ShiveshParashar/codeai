@@ -1,410 +1,242 @@
-<div align="center">
-
 # 🧠 CodeMind AI
 
-### AI-Powered Codebase Knowledge & Engineering Intelligence Platform
+**Paste a GitHub URL. Understand the codebase in minutes.**
 
-*Understand your codebase. Discover its intelligence.*
+CodeMind AI clones a repository, profiles it, indexes it for semantic search, draws an interactive dependency graph (with classes, imports and circular dependencies), and lets you ask an AI agent anything about the code. The agent investigates the repository with real tools (it reads files, searches and follows calls) and answers with citations you can check.
 
-<br>
-
-![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
-![Neo4j](https://img.shields.io/badge/Neo4j-AuraDB-4581C3?style=for-the-badge&logo=neo4j&logoColor=white)
-![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector_DB-FF6F00?style=for-the-badge)
-![OpenAI](https://img.shields.io/badge/LLM-OpenAI_API-412991?style=for-the-badge&logo=openai&logoColor=white)
-![Pytest](https://img.shields.io/badge/Tested_with-Pytest-0A9EDC?style=for-the-badge&logo=pytest&logoColor=white)
-
-<br>
-
-[Features](#-key-features) •
-[Architecture](#%EF%B8%8F-system-architecture) •
-[Quick Start](#-quick-start) •
-[API Reference](#-api-reference) •
-[Roadmap](#%EF%B8%8F-roadmap) •
-[Author](#-author)
-
-</div>
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![ChromaDB](https://img.shields.io/badge/ChromaDB-vector%20store-orange)
+![Neo4j](https://img.shields.io/badge/Neo4j-graph%20db-008CC1?logo=neo4j&logoColor=white)
+![Groq](https://img.shields.io/badge/Groq-LLM-black)
 
 ---
 
-## 📖 Overview
+## What it does
 
-**CodeMind AI** helps developers understand, explore, and analyze large software repositories. It combines **Large Language Models (LLMs)**, **Retrieval-Augmented Generation (RAG)**, **vector search**, **static code analysis**, and **graph-based dependency intelligence** to turn complex codebases into searchable engineering knowledge.
-
-Instead of manually digging through hundreds of files, you can:
-
-> 🔗 Connect a GitHub repository → 📥 Index its code → 💬 Ask questions in plain English → 🕸️ Explore dependencies → 🐞 Investigate bugs → ⚡ Understand the impact of changes
-
----
-
-## 🚀 Key Features
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### 📦 Repository Intelligence
-- Connect public GitHub repositories
-- Automatically clone and extract source files
-- Analyze repository structure and supported languages
-- Index source code for intelligent retrieval
-
-</td>
-<td width="50%" valign="top">
-
-### 🔍 AI-Powered Code Search
-- Semantic search using vector embeddings
-- Retrieve relevant snippets from natural-language queries
-- Find functions, classes, and related implementation details
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### 🤖 AI Codebase Assistant
-- Ask questions about an entire repository
-- Understand application workflows
-- Explore authentication, API routes, and business logic
-- Get answers grounded in retrieved source code
-
-</td>
-<td width="50%" valign="top">
-
-### 🕸️ Dependency Intelligence
-- Extract functions, classes, imports, and calls via Python AST
-- Build a graph representation of code dependencies
-- Store relationships in Neo4j
-- Retrieve the graph through APIs
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### ⚡ Change Impact Analysis
-- Identify functions and components connected to a target symbol
-- Explore potential downstream dependencies
-- Understand what a change may affect
-
-</td>
-<td width="50%" valign="top">
-
-### 📜 Git History Intelligence
-- Retrieve repository commit history
-- Inspect messages, authors, timestamps, and changed files
-- Explore how a project has evolved
-
-</td>
-</tr>
-<tr>
-<td colspan="2" valign="top">
-
-### 🐞 Bug Investigation
-- Accept Python stack traces
-- Extract relevant file paths, line numbers, and function names
-- Search indexed code for potentially related implementation details
-
-</td>
-</tr>
-</table>
-
----
-
-## 🛠️ Technology Stack
-
-| Layer | Technologies |
+| Step | What happens |
 |:---|:---|
-| **Backend** | Python, FastAPI |
-| **AI / LLM** | OpenAI API or any configured LLM provider |
-| **RAG** | Retrieval-Augmented Generation |
-| **Embeddings** | Sentence Transformers |
-| **Vector Database** | ChromaDB |
-| **Graph Database** | Neo4j AuraDB |
-| **Code Analysis** | Python AST |
-| **Git Integration** | GitPython |
-| **API Docs** | Swagger / OpenAPI |
-| **Testing** | Pytest |
-| **Frontend** | HTML, CSS, JavaScript |
-| **Visualization** | Chart.js, vis-network |
+| **1. Connect** | Enter a GitHub URL (optionally a branch and an access token for private repos). The repo is cloned and a profile is built: languages, file counts, entry points, key files. |
+| **2. Index** | Code is split into function- and class-sized chunks, embedded locally and stored in ChromaDB for semantic search. This runs in the background. |
+| **3. Explore** | An interactive dependency graph shows folders, files, classes and functions. Folders and files expand **on click**, so very large repositories stay fast. |
+| **4. Analyse** | Find **circular dependencies** (import cycles and call cycles), search the graph by file or function name, and **print or download** the filtered graph. |
+| **5. Ask** | Ask the AI agent anything, in any language: how a feature works, what a function does, where something lives, what depends on a file. Answers cite `path:line` and show the steps the agent took. |
+| **6. Clean up** | When you refresh or leave the page, the clone, its index and its stored graph are deleted. Nothing is left behind. |
+
+### Key features
+
+- **Works without a README.** The agent builds its own understanding from the code and the repo profile.
+- **Scales to large repositories.** The graph loads one level at a time. Only the folder or file you click is expanded.
+- **Agentic answers, not guesses.** The agent can list folders, read files (with line ranges), grep, find definitions, trace callers and callees, follow file imports, and run semantic search. It is instructed to cite only what it actually read.
+- **Multi-language.** Python, JavaScript/TypeScript, Java, Go, C/C++ and more are chunked and analysed. Questions can be asked in any human language.
+- **Class, import and cycle detection.** Classes appear as their own nodes. Python and JS/TS imports are resolved to files, and import cycles are found with Tarjan's strongly-connected-components algorithm. Call cycles are shown separately because they are name-based and approximate.
+- **Rate-limit aware.** The agent budgets its tokens, compacts its context, and retries politely when the LLM provider throttles.
+- **Optional Neo4j graph database.** When configured, each connected repo's folders, files, symbols, calls and imports are stored in Neo4j in the background, and the graph and the agent's `file_dependencies` tool read from it. Without Neo4j, everything still works from the cloned files.
 
 ---
 
-## 🏗️ System Architecture
+## Tech stack
 
-CodeMind AI runs two complementary pipelines: a **retrieval pipeline** (semantic search and Q&A) and a **dependency pipeline** (graph-based impact analysis).
-
-```mermaid
-flowchart TD
-    DEV([👨‍💻 Developer]) --> GH[GitHub Repository]
-    GH --> CONN[Repository Connector]
-    CONN --> EXTRACT[Code Extraction]
-
-    EXTRACT --> PARSER[Code Parser]
-    EXTRACT --> GIT[Git Intelligence]
-    EXTRACT --> AST[Python AST]
-
-    subgraph RAG [" 🔍 Retrieval Pipeline "]
-        PARSER --> CHUNK[Code Chunking]
-        CHUNK --> EMBED[Embedding Generation]
-        EMBED --> CHROMA[(ChromaDB)]
-        CHROMA --> RETR[Semantic Retrieval]
-        RETR --> LLM[LLM Assistant]
-    end
-
-    subgraph GRAPH [" 🕸️ Dependency Pipeline "]
-        AST --> DEPS[Dependency Extraction]
-        DEPS --> NEO[(Neo4j)]
-        NEO --> DINT[Dependency Intelligence]
-        DINT --> IMPACT[Impact Analysis]
-    end
-
-    LLM --> ANS([💡 Engineering Answers])
-    IMPACT --> ANS
-    GIT --> ANS
-```
-
-<details>
-<summary><b>📂 Project Structure</b> (click to expand)</summary>
-
-<br>
-
-```text
-codemind-ai/
-│
-├── app/
-│   ├── main.py
-│   │
-│   ├── api/                      # FastAPI route modules
-│   │   ├── repository.py
-│   │   ├── indexing.py
-│   │   ├── search.py
-│   │   ├── ask.py
-│   │   ├── dependencies.py
-│   │   ├── graph.py
-│   │   ├── impact.py
-│   │   ├── history.py
-│   │   └── bugs.py
-│   │
-│   ├── services/                 # Core business logic
-│   │   ├── repository_service.py
-│   │   ├── code_parser.py
-│   │   ├── chunking_service.py
-│   │   ├── embedding_service.py
-│   │   ├── vector_service.py
-│   │   ├── indexing_service.py
-│   │   └── llm_service.py
-│   │
-│   ├── intelligence/             # Engineering intelligence engines
-│   │   ├── dependency_engine.py
-│   │   ├── impact_analyzer.py
-│   │   └── git_intelligence.py
-│   │
-│   ├── graph/
-│   │   └── neo4j_service.py
-│   │
-│   └── analysis/
-│       └── bug_investigator.py
-│
-├── repositories/                 # Cloned repositories
-├── chroma_db/                    # Local vector store
-├── tests/
-├── .env
-├── .gitignore
-├── requirements.txt
-└── README.md
-```
-
-> The structure above describes the main modules; your local project may contain additional files.
-
-</details>
+| Layer | Technology |
+|:---|:---|
+| **Backend** | Python 3.11, FastAPI, Uvicorn |
+| **LLM** | Groq API, default model `openai/gpt-oss-120b`, with native function calling |
+| **Embeddings** | `sentence-transformers` `all-MiniLM-L6-v2`, run locally on CPU |
+| **Vector store** | ChromaDB (one collection per repository) |
+| **Graph database** | Neo4j (optional; AuraDB or local Docker) |
+| **Code analysis** | Python `ast`, tree-sitter, regex-based extractors for other languages |
+| **Git** | GitPython |
+| **Frontend** | React 19, TypeScript, Vite, Cytoscape.js with dagre layout, Tailwind CSS, react-markdown |
+| **Testing** | pytest (100+ tests) |
 
 ---
 
-## ⚡ Quick Start
+## How it works
+
+```
+GitHub URL
+    │
+    ▼
+ Clone ──► Repo profile (languages, files, entry points)
+    │
+    ├──► Chunk + embed ──► ChromaDB          (background)
+    ├──► Analyse + store ─► Neo4j            (background, optional)
+    │
+    ▼
+ Lazy dependency graph (React + Cytoscape)
+    │   expand on click · cycles · search · print · download
+    ▼
+ AI agent ──► tools: list_dir · read_file · grep · find_symbol
+                     call_graph · file_dependencies · semantic_search
+          ──► Groq LLM ──► cited answer + investigation steps
+```
+
+**Agent flow.** A question is classified (file, functions, relations, stats, setup, overview, code). A compact first context is built from the profile and an index search. If that is enough, one LLM call answers it (fast path). Otherwise the agent loops: it calls tools, reads the results, and stops when it can answer. The final answer is written from the evidence it gathered.
+
+---
+
+## Project layout
+
+```
+app/
+  main.py                    FastAPI app and the /api/* endpoints
+  services/                  agent, tools, LLM client, indexing, chunking, vector store, repo profile
+  dashboard/                 dependency graph building, lazy expansion, cycles
+  graph/                     Neo4j service and background sync
+  intelligence/              static analysis, dependency engine
+  analysis/ agent/ api/      extra analysis and the older /repositories/* APIs
+frontend/                    React + TypeScript UI (built to frontend/dist)
+tests/                       pytest suite
+```
+
+---
+
+## Getting started
 
 ### Prerequisites
 
-- 🐍 **Python 3.11+**
-- 🔧 **Git**
-- ☁️ **Neo4j AuraDB** account
-- 🔑 **API key** for your configured LLM provider
+- Python 3.11
+- Node.js 18+ (to build the frontend)
+- A [Groq API key](https://console.groq.com)
+- Optional: a Neo4j database
 
-### Installation
-
-**1️⃣ Clone the repository**
+### 1. Install
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/codemind-ai.git
+git clone <your-repo-url>
 cd codemind-ai
-```
 
-**2️⃣ Create a virtual environment**
-
-```bash
 python3.11 -m venv venv
-source venv/bin/activate        # On Windows: venv\Scripts\activate
-```
-
-**3️⃣ Install dependencies**
-
-```bash
+source venv/bin/activate            # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+
+cd frontend
+npm install
+npm run build                       # creates frontend/dist, served by the backend
+cd ..
 ```
 
-**4️⃣ Configure environment variables**
+### 2. Configure
 
-Create a `.env` file in the project root:
+Create a `.env` file in the project root (never commit it):
 
 ```env
-OPENAI_API_KEY=your_api_key
+GROQ_API_KEY=your_groq_key
 
-NEO4J_URI=neo4j+s://your-database-uri
+# Optional: Neo4j graph database
+NEO4J_URI=neo4j+s://xxxx.databases.neo4j.io     # or bolt://localhost:7687
 NEO4J_USERNAME=neo4j
-NEO4J_PASSWORD=your_database_password
+NEO4J_PASSWORD=your_password
 ```
 
-> [!WARNING]
-> Use the variables required by your actual LLM configuration, and **never commit API keys or passwords to GitHub**. Make sure `.env` is listed in `.gitignore`.
+Optional tuning:
 
-**5️⃣ Run the application**
+| Variable | Purpose | Default |
+|:---|:---|:---|
+| `GROQ_MODEL` | LLM model | `openai/gpt-oss-120b` |
+| `GROQ_REASONING_EFFORT` | Reasoning depth (`low`, `medium`, `high`) | `low` |
+| `GROQ_TPM_LIMIT` | Your plan's tokens-per-minute limit | `8000` |
+| `AGENT_MAX_STEPS` | Max tool-use rounds per question | set in code |
+| `AGENT_MAX_TOKENS` | Max tokens per agent reply | set in code |
+| `AGENT_TOOLS` | `0` turns the tool-using agent off | on |
+| `AGENT_FAST_PATH` | `0` turns the single-call fast path off | on |
+
+### 3. Run
 
 ```bash
-uvicorn app.main:app --reload
+uvicorn app.main:app
 ```
 
-| Resource | URL |
-|:---|:---|
-| 🌐 Application | http://127.0.0.1:8000 |
-| 📘 Swagger UI | http://127.0.0.1:8000/docs |
+Open http://127.0.0.1:8000. API docs are at http://127.0.0.1:8000/docs.
+
+> Avoid `--reload` while using the app: a restart interrupts the background indexing and sync.
+
+### Optional: local Neo4j with Docker
+
+```bash
+docker run -d --name codemind-neo4j -p 7474:7474 -p 7687:7687 \
+  -e NEO4J_AUTH=neo4j/codemind-local neo4j:5
+```
+
+Then set `NEO4J_URI=bolt://localhost:7687`, `NEO4J_USERNAME=neo4j`, `NEO4J_PASSWORD=codemind-local` and restart the backend.
+
+### Frontend development
+
+```bash
+cd frontend
+npm run dev        # Vite dev server
+```
 
 ---
 
-## 📡 API Reference
+## Using it
 
-Interactive documentation, including request and response schemas, is available at **`/docs`** (Swagger UI).
+1. Open **Repository Connector**, paste a GitHub URL, click connect. The first graph level appears when cloning finishes.
+2. Click folders and files to expand them. Switch to **Dependency Search** to filter by name, find cycles, print or download the graph, and inspect a node's details.
+3. Select a function or class and click **Explain** for a plain-language explanation.
+4. Open **AI Engineering Agent** and ask. Examples:
+   - "Explain the project structure"
+   - "Where is the main entry point?"
+   - "What does `build_context` do?"
+   - "Which files would break if I change `config.py`?"
+   - "What fields does the login form have?"
 
-<details open>
-<summary><b>📦 Repository</b></summary>
+---
 
-<br>
+## API
 
-| Method | Endpoint | Description |
-|:---:|:---|:---|
-| `POST` | `/repositories/connect` | Connect a GitHub repository |
-| `POST` | `/repositories/{repository_id}/index` | Index repository code |
+Main endpoints used by the UI:
 
-</details>
-
-<details open>
-<summary><b>🤖 AI Search & Assistant</b></summary>
-
-<br>
-
-| Method | Endpoint | Description |
-|:---:|:---|:---|
-| `POST` | `/repositories/{repository_id}/search` | Semantic code search |
-| `POST` | `/repositories/{repository_id}/ask` | Ask questions about code |
-
-</details>
-
-<details open>
-<summary><b>🕸️ Dependency Intelligence</b></summary>
-
-<br>
-
-| Method | Endpoint | Description |
-|:---:|:---|:---|
-| `POST` | `/repositories/{repository_id}/dependencies/index` | Build the dependency graph |
-| `GET` | `/repositories/{repository_id}/dependencies` | Retrieve the dependency graph |
-| `POST` | `/repositories/{repository_id}/impact-analysis` | Analyze change impact |
-
-</details>
-
-<details open>
-<summary><b>📜 Git & Debugging</b></summary>
-
-<br>
-
-| Method | Endpoint | Description |
-|:---:|:---|:---|
-| `GET` | `/repositories/{repository_id}/history` | Retrieve Git history |
-| `POST` | `/repositories/{repository_id}/debug` | Investigate stack traces |
-
-</details>
-
-<details open>
-<summary><b>⚙️ System</b></summary>
-
-<br>
-
-| Method | Endpoint | Description |
-|:---:|:---|:---|
-| `GET` | `/` | Application information |
+| Method | Path | Purpose |
+|:---|:---|:---|
+| `POST` | `/api/repo/connect` | Clone, profile, and start indexing and graph sync |
+| `POST` | `/api/repo/cleanup` | Delete a repository's clone, index and stored graph |
+| `GET` | `/api/repo/graph` | First level of the graph |
+| `GET` | `/api/repo/graph/children` | Children of a folder or file (lazy expansion) |
+| `GET` | `/api/graph/filter` | Search the graph by file or function name |
+| `GET` | `/api/graph/cycles` | Import and call cycles |
+| `GET` | `/api/graph/status` | Neo4j sync status |
+| `POST` | `/api/agent/chat` | Ask the agent (with chat history) |
 | `GET` | `/health` | Health check |
 
-</details>
+The backend also exposes older `/repositories/{id}/...` endpoints for indexing, semantic search, dependency analysis, change-impact analysis, git history and bug investigation. See `/docs` for the full list.
 
 ---
 
-## 🧪 Example Use Case
+## Testing
 
-A developer connects a GitHub repository containing an authentication system, then asks:
+```bash
+source venv/bin/activate
+python -m pytest -q
+```
 
-> 💬 *How does user authentication work?*
-> 💬 *Where is password verification implemented?*
-> 💬 *Which functions call `verify_password()`?*
-> 💬 *What components could be affected if authentication logic changes?*
-> 💬 *What happened in the latest commits?*
-> 💬 *Which files are relevant to this Python traceback?*
-
-CodeMind AI retrieves the relevant source code and returns grounded engineering insights.
+The suite covers the agent, its tools and loop, chunking, import and cycle detection, and the Neo4j sync (against a fake driver, so no database is needed).
 
 ---
 
-## 🗺️ Roadmap
+## Known limitations
 
-| Status | Release | Scope |
-|:---:|:---|:---|
-| ✅ | **Release 1** | Repository ingestion, code parsing, embeddings, semantic search, and AI codebase Q&A |
-| ✅ | **Release 2** | Dependency intelligence, graph storage, impact analysis, Git history, and bug investigation APIs |
-| 🔄 | **Release 2.1** | Improved dependency resolution, architecture discovery API, engineering risk analysis API, and automated tests |
-| ⏳ | **Release 3** | Advanced engineering intelligence dashboard and interactive architecture visualization |
-| ⏳ | **Release 4** | Multi-agent engineering assistant and advanced code analysis |
-| ⏳ | **Release 5** | Production deployment, security hardening, scalability, and collaboration features |
-
-> [!NOTE]
-> Roadmap items are planned development goals, not claims that every feature is already implemented.
+- **LLM rate limits.** On Groq's on-demand tier (about 8,000 tokens per minute) a long investigation can slow down or be throttled. A higher tier or a smaller model avoids this.
+- **Call cycles are approximate.** They are built from function names, not full type resolution.
+- **Import resolution** covers Python and JavaScript/TypeScript relative imports. Other languages show structure and symbols but no import edges.
+- **No streaming yet.** Answers appear when complete.
+- **Sessions are temporary by design.** Refreshing the page deletes the connected repository.
+- **Public deployment.** The app clones any URL it is given and uses your LLM key. Add authentication and rate limits before exposing it publicly.
 
 ---
 
-## 🎯 Project Vision
+## Roadmap
 
-The long-term vision of CodeMind AI is an intelligent engineering assistant that understands software repositories at a deeper level than traditional code search tools.
-
-By combining **LLMs, RAG, vector databases, graph databases, and static code analysis**, CodeMind AI aims to make software maintenance, debugging, onboarding, and architectural understanding faster and more efficient.
+- Streaming answers
+- Index module-level Python code
+- Import resolution for Java, Go and more
+- Persistent workspaces (opt out of automatic cleanup)
+- Deployment config for Render
 
 ---
 
-## 👨‍💻 Author
-
-<div align="center">
+## Author
 
 **Shivesh Parashar**
-
-Computer Science & Engineering
-
-*Interested in Artificial Intelligence, Machine Learning, Deep Learning, Backend Development, and Software Engineering.*
-
-[![GitHub](https://img.shields.io/badge/GitHub-YOUR__USERNAME-181717?style=for-the-badge&logo=github)](https://github.com/YOUR_USERNAME)
-
-<br>
-
-⭐ *If you find this project useful, consider giving it a star!* ⭐
-
-<br>
-
-**CodeMind AI** — *Understand your codebase. Discover its intelligence.*
-
-</div>

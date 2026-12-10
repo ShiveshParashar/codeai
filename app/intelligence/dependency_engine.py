@@ -325,6 +325,16 @@ def store_dependency_graph(repository_id, analysis):
     total_files = 0
     total_symbols = 0
 
+    def write(session, query, rows, size=1000):
+        """Send rows in a few large UNWIND batches instead of one call per row."""
+        for start in range(0, len(rows), size):
+            session.run(query, rows=rows[start:start + size], repo_id=repository_id)
+
+    def parent_of(parts):
+        if len(parts) <= 1:
+            return repository_id, "Repository"
+        return f"folder:{repository_id}:{'/'.join(parts[:-1])}", "Folder"
+
     with driver.session() as session:
 
         # Remove the old graph and all its connected symbols.
@@ -352,127 +362,121 @@ def store_dependency_graph(repository_id, analysis):
             path=str(root),
         )
 
-        # IMPORTANT:
-        # Build folders independently of supported source files.
-        # This includes empty folders and folders containing
-        # HTML, CSS, PKL, images, CSV and other file types.
+        # Folders are built independently of supported source files so empty
+        # folders and folders holding HTML, CSS, images, CSV... are included.
+        folder_rows = {"Repository": [], "Folder": []}
 
-        directories = sorted(
-            (
-                path for path in root.rglob("*")
-                if path.is_dir()
-                and not should_ignore(path.relative_to(root))
-            ),
-            key=lambda path: (
-                len(path.relative_to(root).parts),
-                path.as_posix()
-            )
-        )
-
-        for directory in directories:
-            relative_folder = (
-                directory.relative_to(root).as_posix()
-            )
-
-            create_folder(
-                session,
-                repository_id,
-                relative_folder
-            )
-
+        for directory in root.rglob("*"):
+            if not directory.is_dir():
+                continue
+            relative = directory.relative_to(root)
+            if should_ignore(relative):
+                continue
+            parts = list(relative.parts)
+            parent_id, parent_label = parent_of(parts)
+            folder_rows[parent_label].append({
+                "id": f"folder:{repository_id}:{relative.as_posix()}",
+                "parent_id": parent_id,
+                "name": parts[-1],
+                "path": relative.as_posix(),
+            })
             total_folders += 1
 
-        # Create every file node, not only Python files.
+        # Parents before children, so every parent exists when linked.
+        for label in ("Repository", "Folder"):
+            folder_rows[label].sort(key=lambda row: row["path"].count("/"))
+
+        for label in ("Repository", "Folder"):
+            write(
+                session,
+                f"""
+                UNWIND $rows AS row
+                MATCH (p:{label} {{id: row.parent_id}})
+                MERGE (f:Folder {{id: row.id}})
+                SET f.name = row.name, f.path = row.path,
+                    f.repository_id = $repo_id
+                MERGE (p)-[:CONTAINS]->(f)
+                """,
+                folder_rows[label],
+            )
+
+        # Every file node, not only source files.
+        file_rows = {"Repository": [], "Folder": []}
+
         for file_path in root.rglob("*"):
             if not file_path.is_file():
                 continue
-
             relative = file_path.relative_to(root)
-
             if should_ignore(relative):
                 continue
 
             relative_path = relative.as_posix()
-            parts = relative_path.split("/")
-
-            parent_id = repository_id
-            parent_label = "Repository"
-
-            if len(parts) > 1:
-                parent_path = "/".join(parts[:-1])
-
-                parent_id = (
-                    f"folder:{repository_id}:{parent_path}"
-                )
-                parent_label = "Folder"
-
-            file_id = f"file:{repository_id}:{relative_path}"
+            parent_id, parent_label = parent_of(list(relative.parts))
 
             try:
                 size = file_path.stat().st_size
             except OSError:
                 size = 0
 
-            session.run(
+            file_rows[parent_label].append({
+                "id": f"file:{repository_id}:{relative_path}",
+                "parent_id": parent_id,
+                "name": file_path.name,
+                "path": relative_path,
+                "extension": file_path.suffix.lower(),
+                "size": size,
+            })
+            total_files += 1
+
+        for label in ("Repository", "Folder"):
+            write(
+                session,
                 f"""
-                MATCH (p:{parent_label} {{id: $parent_id}})
-                MERGE (f:File {{id: $file_id}})
-                SET f.name = $name,
-                    f.path = $path,
-                    f.extension = $extension,
-                    f.size = $size,
+                UNWIND $rows AS row
+                MATCH (p:{label} {{id: row.parent_id}})
+                MERGE (f:File {{id: row.id}})
+                SET f.name = row.name, f.path = row.path,
+                    f.extension = row.extension, f.size = row.size,
                     f.repository_id = $repo_id
                 MERGE (p)-[:CONTAINS]->(f)
                 """,
-                parent_id=parent_id,
-                file_id=file_id,
-                name=file_path.name,
-                path=relative_path,
-                extension=file_path.suffix.lower(),
-                size=size,
-                repo_id=repository_id,
+                file_rows[label],
             )
 
-            total_files += 1
-
-        # Store symbols belonging to analyzed source files.
+        # Symbols belonging to analyzed source files.
         all_symbols = []
+        symbol_rows = []
 
         for file_result in analysis:
-            relative_path = file_result["file_path"].replace(
-                "\\", "/"
-            )
-
-            file_id = (
-                f"file:{repository_id}:{relative_path}"
-            )
+            relative_path = file_result["file_path"].replace("\\", "/")
+            file_id = f"file:{repository_id}:{relative_path}"
 
             for symbol in file_result.get("symbols", []):
                 all_symbols.append(symbol)
+                symbol_rows.append({
+                    "file_id": file_id,
+                    "id": f"{repository_id}:{symbol['id']}",
+                    "name": symbol["name"],
+                    "type": symbol.get("type", "unknown"),
+                    "kind": symbol.get("kind", "unknown"),
+                    "start_line": symbol.get("start_line", 0),
+                    "end_line": symbol.get("end_line", 0),
+                    "file_path": relative_path,
+                })
 
-                session.run(
-                    """
-                    MATCH (f:File {id: $file_id})
-                    MERGE (s:Symbol {id: $symbol_id})
-                    SET s.name = $name,
-                        s.type = $type,
-                        s.kind = $kind,
-                        s.start_line = $start_line,
-                        s.end_line = $end_line,
-                        s.file_path = $file_path,
-                        s.repository_id = $repo_id
-                    MERGE (f)-[:DEFINES]->(s)
-                    """,
-                    file_id=file_id,
-                    symbol_id=f"{repository_id}:{symbol['id']}",
-                    name=symbol["name"],
-                    type=symbol.get("type", "unknown"),
-                    kind=symbol.get("kind", "unknown"),
-                    start_line=symbol.get("start_line", 0),
-                    end_line=symbol.get("end_line", 0),
-                    file_path=relative_path,
-                    repo_id=repository_id,
-                )
+        write(
+            session,
+            """
+            UNWIND $rows AS row
+            MATCH (f:File {id: row.file_id})
+            MERGE (s:Symbol {id: row.id})
+            SET s.name = row.name, s.type = row.type, s.kind = row.kind,
+                s.start_line = row.start_line, s.end_line = row.end_line,
+                s.file_path = row.file_path, s.repository_id = $repo_id
+            MERGE (f)-[:DEFINES]->(s)
+            """,
+            symbol_rows,
+        )
 
         total_symbols = len(all_symbols)
 
@@ -480,26 +484,18 @@ def store_dependency_graph(repository_id, analysis):
         symbol_lookup = {}
 
         for symbol in all_symbols:
-            symbol_lookup.setdefault(
-                symbol["name"], []
-            ).append(symbol)
+            symbol_lookup.setdefault(symbol["name"], []).append(symbol)
+
+        call_pairs = set()
 
         for file_result in analysis:
             imported_modules = {
-                item["module"]
-                for item in file_result.get("imports", [])
+                item["module"] for item in file_result.get("imports", [])
             }
 
             for call in file_result.get("calls", []):
-                candidates = symbol_lookup.get(
-                    call["target_name"], []
-                )
-
-                for candidate in candidates:
-                    same_file = (
-                        candidate["file_path"]
-                        == call["file_path"]
-                    )
+                for candidate in symbol_lookup.get(call["target_name"], []):
+                    same_file = candidate["file_path"] == call["file_path"]
 
                     candidate_module = (
                         candidate["file_path"]
@@ -519,19 +515,21 @@ def store_dependency_graph(repository_id, analysis):
                     if not same_file and not imported_candidate:
                         continue
 
-                    session.run(
-                        """
-                        MATCH (source:Symbol {id: $source_id})
-                        MATCH (target:Symbol {id: $target_id})
-                        MERGE (source)-[:CALLS]->(target)
-                        """,
-                        source_id=(
-                            f"{repository_id}:{call['source_id']}"
-                        ),
-                        target_id=(
-                            f"{repository_id}:{candidate['id']}"
-                        ),
-                    )
+                    call_pairs.add((
+                        f"{repository_id}:{call['source_id']}",
+                        f"{repository_id}:{candidate['id']}",
+                    ))
+
+        write(
+            session,
+            """
+            UNWIND $rows AS row
+            MATCH (source:Symbol {id: row.source})
+            MATCH (target:Symbol {id: row.target})
+            MERGE (source)-[:CALLS]->(target)
+            """,
+            [{"source": source, "target": target} for source, target in sorted(call_pairs)],
+        )
 
     # Invalidate cached dependency graph.
     try:
