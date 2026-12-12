@@ -4,4 +4,4 @@ __pycache__/
 chroma_db/
 repositories/
 *.db
-.DS_Store
+.DS_Storerepo_profiles/
