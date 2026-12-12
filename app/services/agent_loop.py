@@ -80,8 +80,7 @@ def compact_messages(messages: list[dict], budget: int, prompt_index: int | None
 
 TOOL_GUIDANCE = (
     "\n\nYou are an investigating agent with read-only tools for this repository: "
-    "list_dir, read_file, grep, find_symbol, call_graph, file_dependencies (import graph; use it for "
-    "'what depends on / what breaks if I change this file') and semantic_search. "
+    "list_dir, read_file, grep, find_symbol, call_graph and semantic_search. "
     "The initial evidence may be incomplete or only loosely related. For any "
     "question about what code does, verify it: open the relevant code with "
     "read_file (use line ranges for long files), find usages with grep, and use "

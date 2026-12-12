@@ -9,7 +9,6 @@ CodeMind AI clones a repository, profiles it, indexes it for semantic search, dr
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-vector%20store-orange)
-![Neo4j](https://img.shields.io/badge/Neo4j-graph%20db-008CC1?logo=neo4j&logoColor=white)
 ![Groq](https://img.shields.io/badge/Groq-LLM-black)
 
 ---
@@ -22,18 +21,21 @@ CodeMind AI clones a repository, profiles it, indexes it for semantic search, dr
 | **2. Index** | Code is split into function- and class-sized chunks, embedded locally and stored in ChromaDB for semantic search. This runs in the background. |
 | **3. Explore** | An interactive dependency graph shows folders, files, classes and functions. Folders and files expand **on click**, so very large repositories stay fast. |
 | **4. Analyse** | Find **circular dependencies** (import cycles and call cycles), search the graph by file or function name, and **print or download** the filtered graph. |
-| **5. Ask** | Ask the AI agent anything, in any language: how a feature works, what a function does, where something lives, what depends on a file. Answers cite `path:line` and show the steps the agent took. |
-| **6. Clean up** | When you refresh or leave the page, the clone, its index and its stored graph are deleted. Nothing is left behind. |
+| **5. Tour** | Press **Start tour** and the graph flies to the entry point while a side panel explains it in plain language. **Next** moves the camera to the next stop (setup, routing, core logic, the data layer...). A tour has 6 to 10 stops, each with `path:line` citations. |
+| **6. Impact** | Paste a **pull request URL** or compare two branches or commits. Changed files and functions are shown in **red**, everything that depends on them in **orange**, with a short summary such as "This change touches `auth.py:login()`. 14 files depend on it, including 3 entry points. No tests reference it." |
+| **7. Ask** | Ask the AI agent anything, in any language: how a feature works, what a function does, where something lives, what depends on a file. Answers cite `path:line` and show the steps the agent took. |
+| **8. Clean up** | When you refresh or leave the page, the clone and its index are deleted. Nothing is left behind. |
 
 ### Key features
 
 - **Works without a README.** The agent builds its own understanding from the code and the repo profile.
 - **Scales to large repositories.** The graph loads one level at a time. Only the folder or file you click is expanded.
 - **Agentic answers, not guesses.** The agent can list folders, read files (with line ranges), grep, find definitions, trace callers and callees, follow file imports, and run semantic search. It is instructed to cite only what it actually read.
+- **Guided tour.** Stops are chosen from facts, not by the LLM: declared entry points, the import graph and the folder layout (entry point, app setup, routing, core logic, data layer, config). The LLM only phrases the explanations, and any text citing a file that does not exist is replaced by a rule-based explanation, so the tour never points at code that is not there.
+- **Change impact analysis.** The Impact Analyzer tab reads a PR or a two-ref comparison from the GitHub API, maps the changed lines to functions, and walks the import and call graph to find what is affected, which entry points are hit, and which tests reference the change. The summary is written by the LLM from those computed facts only, with an instant rule-based fallback.
 - **Multi-language.** Python, JavaScript/TypeScript, Java, Go, C/C++ and more are chunked and analysed. Questions can be asked in any human language.
 - **Class, import and cycle detection.** Classes appear as their own nodes. Python and JS/TS imports are resolved to files, and import cycles are found with Tarjan's strongly-connected-components algorithm. Call cycles are shown separately because they are name-based and approximate.
 - **Rate-limit aware.** The agent budgets its tokens, compacts its context, and retries politely when the LLM provider throttles.
-- **Optional Neo4j graph database.** When configured, each connected repo's folders, files, symbols, calls and imports are stored in Neo4j in the background, and the graph and the agent's `file_dependencies` tool read from it. Without Neo4j, everything still works from the cloned files.
 
 ---
 
@@ -45,7 +47,7 @@ CodeMind AI clones a repository, profiles it, indexes it for semantic search, dr
 | **LLM** | Groq API, default model `openai/gpt-oss-120b`, with native function calling |
 | **Embeddings** | `sentence-transformers` `all-MiniLM-L6-v2`, run locally on CPU |
 | **Vector store** | ChromaDB (one collection per repository) |
-| **Graph database** | Neo4j (optional; AuraDB or local Docker) |
+| **Graph database** | Neo4j (optional, only for the older `/repositories/*` dependency endpoints) |
 | **Code analysis** | Python `ast`, tree-sitter, regex-based extractors for other languages |
 | **Git** | GitPython |
 | **Frontend** | React 19, TypeScript, Vite, Cytoscape.js with dagre layout, Tailwind CSS, react-markdown |
@@ -62,7 +64,6 @@ GitHub URL
  Clone ──► Repo profile (languages, files, entry points)
     │
     ├──► Chunk + embed ──► ChromaDB          (background)
-    ├──► Analyse + store ─► Neo4j            (background, optional)
     │
     ▼
  Lazy dependency graph (React + Cytoscape)
@@ -84,7 +85,7 @@ app/
   main.py                    FastAPI app and the /api/* endpoints
   services/                  agent, tools, LLM client, indexing, chunking, vector store, repo profile
   dashboard/                 dependency graph building, lazy expansion, cycles
-  graph/                     Neo4j service and background sync
+  graph/                     optional Neo4j client (older endpoints)
   intelligence/              static analysis, dependency engine
   analysis/ agent/ api/      extra analysis and the older /repositories/* APIs
 frontend/                    React + TypeScript UI (built to frontend/dist)
@@ -100,7 +101,6 @@ tests/                       pytest suite
 - Python 3.11
 - Node.js 18+ (to build the frontend)
 - A [Groq API key](https://console.groq.com)
-- Optional: a Neo4j database
 
 ### 1. Install
 
@@ -124,11 +124,6 @@ Create a `.env` file in the project root (never commit it):
 
 ```env
 GROQ_API_KEY=your_groq_key
-
-# Optional: Neo4j graph database
-NEO4J_URI=neo4j+s://xxxx.databases.neo4j.io     # or bolt://localhost:7687
-NEO4J_USERNAME=neo4j
-NEO4J_PASSWORD=your_password
 ```
 
 Optional tuning:
@@ -152,15 +147,6 @@ uvicorn app.main:app
 Open http://127.0.0.1:8000. API docs are at http://127.0.0.1:8000/docs.
 
 > Avoid `--reload` while using the app: a restart interrupts the background indexing and sync.
-
-### Optional: local Neo4j with Docker
-
-```bash
-docker run -d --name codemind-neo4j -p 7474:7474 -p 7687:7687 \
-  -e NEO4J_AUTH=neo4j/codemind-local neo4j:5
-```
-
-Then set `NEO4J_URI=bolt://localhost:7687`, `NEO4J_USERNAME=neo4j`, `NEO4J_PASSWORD=codemind-local` and restart the backend.
 
 ### Frontend development
 
@@ -191,13 +177,14 @@ Main endpoints used by the UI:
 
 | Method | Path | Purpose |
 |:---|:---|:---|
-| `POST` | `/api/repo/connect` | Clone, profile, and start indexing and graph sync |
-| `POST` | `/api/repo/cleanup` | Delete a repository's clone, index and stored graph |
+| `POST` | `/api/repo/connect` | Clone, profile, and start indexing |
+| `POST` | `/api/repo/cleanup` | Delete a repository's clone and index |
 | `GET` | `/api/repo/graph` | First level of the graph |
 | `GET` | `/api/repo/graph/children` | Children of a folder or file (lazy expansion) |
 | `GET` | `/api/graph/filter` | Search the graph by file or function name |
 | `GET` | `/api/graph/cycles` | Import and call cycles |
-| `GET` | `/api/graph/status` | Neo4j sync status |
+| `POST` | `/api/tour/generate` | Ordered guided tour (6 to 10 stops) with a graph of the stops |
+| `POST` | `/api/impact/analyze` | Blast radius of a pull request or of two refs (`pr_url`, or `base` + `head`) |
 | `POST` | `/api/agent/chat` | Ask the agent (with chat history) |
 | `GET` | `/health` | Health check |
 
@@ -212,7 +199,7 @@ source venv/bin/activate
 python -m pytest -q
 ```
 
-The suite covers the agent, its tools and loop, chunking, import and cycle detection, and the Neo4j sync (against a fake driver, so no database is needed).
+The suite covers the agent, its tools and loop, chunking, and import and cycle detection.
 
 ---
 
@@ -230,6 +217,7 @@ The suite covers the agent, its tools and loop, chunking, import and cycle detec
 ## Roadmap
 
 - Streaming answers
+- Impact analysis from local diffs and uncommitted changes
 - Index module-level Python code
 - Import resolution for Java, Go and more
 - Persistent workspaces (opt out of automatic cleanup)

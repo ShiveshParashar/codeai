@@ -85,21 +85,6 @@ TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "file_dependencies",
-            "description": "Import dependencies between files, from the Neo4j graph database when available. direction 'imported_by' lists files that depend on the given file (what breaks if it changes); 'imports' lists what the file depends on.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string", "description": "File path, e.g. app/main.py"},
-                    "direction": {"type": "string", "enum": ["imported_by", "imports"]},
-                },
-                "required": ["path"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
             "name": "semantic_search",
             "description": "Search the indexed code by meaning when you do not know the exact names. Returns the most relevant code snippets.",
             "parameters": {
@@ -379,58 +364,6 @@ class RepoTools:
             return f"No call information found for '{name}'."
         return (f"The static call graph has nothing for '{name}'. Text matches for '{short}(' "
                 f"(definition and call sites mixed):\n" + "\n".join(usages))
-
-    def tool_file_dependencies(self, path: str, direction: str = "imported_by") -> str:
-        from app.graph import neo4j_service
-
-        direction = "imports" if direction == "imports" else "imported_by"
-        target, error = self._match_file(path)
-        if target is None:
-            return error
-        relative = target.relative_to(self.root).as_posix()
-
-        rows = neo4j_service.query_file_relations(self.repository_id, relative, direction)
-        origin = "Neo4j graph database"
-        if not rows:
-            rows = self._import_relations(relative, direction)
-            origin = "static import analysis"
-
-        self._add_source(relative)
-        label = "Files that import" if direction == "imported_by" else "Files imported by"
-        if not rows:
-            return f"{label} {relative}: none found ({origin})."
-        lines = [f"{row['path']} (distance {row['distance']})" for row in rows]
-        return f"{label} {relative} ({origin}):\n" + "\n".join(lines)
-
-    def _import_relations(self, relative: str, direction: str, depth: int = 3, limit: int = 40) -> list[dict]:
-        """Breadth-first walk over the in-memory import edges (Neo4j fallback)."""
-        from app.dashboard.dependency_graph_service import load_full_graph
-
-        graph = load_full_graph(self.repository_id)
-        paths = {str(n["id"]): n.get("path", "") for n in graph["nodes"] if n.get("type") == "file"}
-        by_path = {v: k for k, v in paths.items()}
-        start = by_path.get(relative)
-        if start is None:
-            return []
-
-        forward, backward = {}, {}
-        for edge in graph["edges"]:
-            if edge["label"] == "IMPORTS":
-                forward.setdefault(str(edge["from"]), set()).add(str(edge["to"]))
-                backward.setdefault(str(edge["to"]), set()).add(str(edge["from"]))
-        adjacency = forward if direction == "imports" else backward
-
-        seen, frontier, found = {start}, [start], []
-        for distance in range(1, depth + 1):
-            nxt = []
-            for node in frontier:
-                for other in sorted(adjacency.get(node, ())):
-                    if other not in seen:
-                        seen.add(other)
-                        nxt.append(other)
-                        found.append({"path": paths.get(other, other), "distance": distance})
-            frontier = nxt
-        return found[:limit]
 
     def tool_semantic_search(self, query: str, limit: int = 6) -> str:
         from app.services.vector_service import search_code

@@ -96,13 +96,7 @@ def _prepare_repository(repository_id: str, background_tasks: BackgroundTasks) -
         except Exception as exc:  # repo may be deleted mid-index
             print("Background indexing failed:", exc)
 
-    def run_graph_sync():
-        from app.graph.graph_sync import sync_repository_graph
-
-        sync_repository_graph(repository_id)  # no-op without Neo4j; never raises
-
     background_tasks.add_task(run_index)
-    background_tasks.add_task(run_graph_sync)
 
 
 @app.post("/api/repo/connect")
@@ -148,21 +142,10 @@ def api_repo_cleanup(payload: dict):
         raise HTTPException(status_code=422, detail="Invalid repository id")
 
     invalidate_graph_cache(repo_id)
-    try:
-        from app.graph.graph_sync import forget
+    from app.services.tour_service import invalidate_tour
 
-        forget(repo_id)
-    except Exception as exc:
-        print("Neo4j cleanup skipped:", exc)
+    invalidate_tour(repo_id)
     return {"repo_id": repo_id, "deleted": deleted}
-
-
-@app.get("/api/graph/status")
-def api_graph_status(repo_id: str):
-    """Is the repository graph stored in Neo4j, and is Neo4j reachable?"""
-    from app.graph.graph_sync import get_status
-
-    return get_status(repo_id)
 
 
 @app.get("/api/repo/graph")
@@ -209,6 +192,46 @@ def api_graph_cycles(repo_id: str):
     try:
         return get_cycles_graph(repo_id)
     except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/tour/generate")
+def api_tour_generate(payload: dict):
+    """An ordered guided tour (6 to 10 stops) of the connected repository."""
+    from app.services.tour_service import TourError, generate_tour
+
+    repo_id = str(payload.get("repo_id", "")).strip()
+    if not repo_id:
+        raise HTTPException(status_code=422, detail="Connect a repository first.")
+
+    try:
+        return generate_tour(repo_id, refresh=bool(payload.get("refresh")))
+    except TourError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/impact/analyze")
+def api_impact_analyze(payload: dict):
+    """Blast radius of a pull request or of the difference between two refs."""
+    from app.services.impact_service import ImpactError, analyze
+
+    repo_id = str(payload.get("repo_id", "")).strip()
+    if not repo_id:
+        raise HTTPException(status_code=422, detail="Connect a repository first.")
+
+    try:
+        return analyze(
+            repo_id,
+            pr_url=str(payload.get("pr_url") or ""),
+            base=str(payload.get("base") or ""),
+            head=str(payload.get("head") or ""),
+            token=str(payload.get("access_token") or ""),
+        )
+    except ImpactError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
 
