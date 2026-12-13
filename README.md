@@ -21,7 +21,7 @@ CodeMind AI clones a repository, profiles it, indexes it for semantic search, dr
 | **2. Index** | Code is split into function- and class-sized chunks, embedded locally and stored in ChromaDB for semantic search. This runs in the background. |
 | **3. Explore** | An interactive dependency graph shows folders, files, classes and functions. Folders and files expand **on click**, so very large repositories stay fast. |
 | **4. Analyse** | Find **circular dependencies** (import cycles and call cycles), search the graph by file or function name, and **print or download** the filtered graph. |
-| **5. Tour** | Press **Start tour** and the graph flies to the entry point while a side panel explains it in plain language. **Next** moves the camera to the next stop (setup, routing, core logic, the data layer...). A tour has 6 to 10 stops, each with `path:line` citations. |
+| **5. Tour** | Press **Start tour** and the graph flies to the entry point while a side panel explains it in plain language. **Next** moves the camera to the next stop (setup, routing, core logic, the data layer...). A tour has 6 to 10 stops, each with `path:line` citations. Or type **"Take me to…"** (for example *show me how payments work*) and get a short custom tour of just the code behind that question. |
 | **6. Impact** | Paste a **pull request URL** or compare two branches or commits. Changed files and functions are shown in **red**, everything that depends on them in **orange**, with a short summary such as "This change touches `auth.py:login()`. 14 files depend on it, including 3 entry points. No tests reference it." |
 | **7. Ask** | Ask the AI agent anything, in any language: how a feature works, what a function does, where something lives, what depends on a file. Answers cite `path:line` and show the steps the agent took. |
 | **8. Clean up** | When you refresh or leave the page, the clone and its index are deleted. Nothing is left behind. |
@@ -32,6 +32,7 @@ CodeMind AI clones a repository, profiles it, indexes it for semantic search, dr
 - **Scales to large repositories.** The graph loads one level at a time. Only the folder or file you click is expanded.
 - **Agentic answers, not guesses.** The agent can list folders, read files (with line ranges), grep, find definitions, trace callers and callees, follow file imports, and run semantic search. It is instructed to cite only what it actually read.
 - **Guided tour.** Stops are chosen from facts, not by the LLM: declared entry points, the import graph and the folder layout (entry point, app setup, routing, core logic, data layer, config). The LLM only phrases the explanations, and any text citing a file that does not exist is replaced by a rule-based explanation, so the tour never points at code that is not there.
+- **Ask-the-tour.** A free-text question becomes a custom tour of 2 to 7 stops. Relevant code is found by semantic search, name matches on paths and symbols, and a content scan as a fallback; the import graph then orders the stops as a flow (where a request enters first, where data ends up last). Each explanation may only cite its own file and its direct neighbours, so text attached to the wrong stop is rejected.
 - **Change impact analysis.** The Impact Analyzer tab reads a PR or a two-ref comparison from the GitHub API, maps the changed lines to functions, and walks the import and call graph to find what is affected, which entry points are hit, and which tests reference the change. The summary is written by the LLM from those computed facts only, with an instant rule-based fallback.
 - **Multi-language.** Python, JavaScript/TypeScript, Java, Go, C/C++ and more are chunked and analysed. Questions can be asked in any human language.
 - **Class, import and cycle detection.** Classes appear as their own nodes. Python and JS/TS imports are resolved to files, and import cycles are found with Tarjan's strongly-connected-components algorithm. Call cycles are shown separately because they are name-based and approximate.
@@ -183,6 +184,7 @@ Main endpoints used by the UI:
 | `GET` | `/api/repo/graph/children` | Children of a folder or file (lazy expansion) |
 | `GET` | `/api/graph/filter` | Search the graph by file or function name |
 | `GET` | `/api/graph/cycles` | Import and call cycles |
+| `POST` | `/api/tour/ask` | Custom tour for a question (`question`) |
 | `POST` | `/api/tour/generate` | Ordered guided tour (6 to 10 stops) with a graph of the stops |
 | `POST` | `/api/impact/analyze` | Blast radius of a pull request or of two refs (`pr_url`, or `base` + `head`) |
 | `POST` | `/api/agent/chat` | Ask the agent (with chat history) |

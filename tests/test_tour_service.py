@@ -245,3 +245,14 @@ def test_generic_file_names_are_shown_with_their_folder():
     assert tour.display_name("web/src/index.ts") == "src/index.ts"
     assert tour.display_name("app/billing.py") == "billing.py"
     assert tour.display_name("__init__.py") == "__init__.py"
+
+
+def test_explanation_must_belong_to_its_stop():
+    stop = {"path": "app/api/users.py", "imports": ["app/models.py"], "imported_by": ["app/main.py"],
+            "symbols": [{"name": "create_user", "type": "function", "start": 46, "end": 60}]}
+    assert tour.text_fits_stop("`create_user` (`app/api/users.py:46`) adds a user.", stop)
+    assert tour.text_fits_stop("It saves through `app/models.py:3`, see users.py.", stop)
+    # a real file, but another stop's: the explanation was attached to the wrong stop
+    assert not tour.text_fits_stop("The LoginForm class (`app/auth/forms.py:10`) defines the fields.", stop)
+    # cites nothing wrong but never talks about this stop
+    assert not tour.text_fits_stop("This defines the fields required for login.", stop)

@@ -145,6 +145,9 @@ def api_repo_cleanup(payload: dict):
     from app.services.tour_service import invalidate_tour
 
     invalidate_tour(repo_id)
+    from app.services.tour_ask_service import invalidate_ask
+
+    invalidate_ask(repo_id)
     return {"repo_id": repo_id, "deleted": deleted}
 
 
@@ -206,6 +209,24 @@ def api_tour_generate(payload: dict):
 
     try:
         return generate_tour(repo_id, refresh=bool(payload.get("refresh")))
+    except TourError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/tour/ask")
+def api_tour_ask(payload: dict):
+    """A short custom tour that answers a question such as "show me how payments work"."""
+    from app.services.tour_ask_service import ask_tour
+    from app.services.tour_service import TourError
+
+    repo_id = str(payload.get("repo_id", "")).strip()
+    if not repo_id:
+        raise HTTPException(status_code=422, detail="Connect a repository first.")
+
+    try:
+        return ask_tour(repo_id, str(payload.get("question", "")))
     except TourError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except (ValueError, FileNotFoundError) as exc:

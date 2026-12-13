@@ -306,6 +306,20 @@ def _citations_are_real(text: str, known_paths: set[str]) -> bool:
     return all(match.group(1) in known_paths for match in CITATION.finditer(text))
 
 
+def text_fits_stop(text: str, stop: dict) -> bool:
+    """Guard against an explanation attached to the wrong stop.
+
+    It may cite only this stop's file and its direct neighbours, and it must actually
+    talk about this stop: name its file or one of its functions.
+    """
+    allowed = {stop["path"], *stop.get("imports", []), *stop.get("imported_by", [])}
+    if not _citations_are_real(text, allowed):
+        return False
+    lowered = text.lower()
+    names = [stop["path"], PurePosixPath(stop["path"]).name] + [str(s["name"]) for s in stop.get("symbols", [])]
+    return any(name and name.lower() in lowered for name in names)
+
+
 def _ai_within(stops, repo_name, root, seconds):
     pool = ThreadPoolExecutor(max_workers=1)
     future = pool.submit(ai_explanations, stops, repo_name, root)
@@ -379,7 +393,6 @@ def generate_tour(repository_id: str, use_ai: bool = True, refresh: bool = False
     stops = choose_stops(graph, set(profile.get("entry_points", [])))
     repo_name = root.name
 
-    known_paths = {n.get("path") for n in graph["nodes"] if n.get("type") == "file"}
     ai = _ai_within(stops, repo_name, root, AI_TOUR_WAIT_SECONDS) if use_ai else None
 
     out_stops, ai_used = [], 0
@@ -387,7 +400,7 @@ def generate_tour(repository_id: str, use_ai: bool = True, refresh: bool = False
         fallback_title = ROLE_LABEL[stop["role"]]
         text, title = rule_based_text(stop), fallback_title
         item = (ai or {}).get(number)
-        if item and item["text"] and _citations_are_real(item["text"], known_paths):
+        if item and item["text"] and text_fits_stop(item["text"], stop):
             text, title = item["text"], item["title"] or fallback_title
             ai_used += 1
         out_stops.append({
