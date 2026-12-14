@@ -279,6 +279,52 @@ The suite covers the agent, its tools and loop, chunking, and import and cycle d
 
 ---
 
+## Project story
+
+### Inspiration
+
+Joining a new codebase is slow. You clone it, open forty tabs, grep for `main`, and guess. The README is often missing or out of date, and the question that matters ("what breaks if I change this file?") has no quick answer. Many AI chat tools make it worse because they answer confidently from memory without reading the code. CodeMind AI is built so that you paste a GitHub URL, get oriented in minutes, and can trace every claim to a real `path:line`.
+
+### How we built it
+
+- **Backend:** Python, FastAPI and GitPython. Code is chunked into function- and class-sized pieces, embedded locally and stored in ChromaDB. The LLM is Groq's `openai/gpt-oss-120b` with native function calling.
+- **Frontend:** React, TypeScript, Vite, Cytoscape.js with dagre layout, and Tailwind.
+- **Agent:** tools for `list_dir`, `read_file`, `grep`, `find_symbol`, `call_graph`, `file_dependencies` and `semantic_search`, with a one-call fast path for simple questions.
+- **Facts first, LLM second:** tour stops, cycles and impact results are computed from the import graph. The LLM only phrases them, and citations to files that do not exist are replaced by rule-based text.
+- **Cycle detection** uses Tarjan's strongly connected components, $O(V + E)$.
+- **Impact analysis** is a reverse breadth-first search from the changed files $C$ over the import graph $G$. A file $f$ is affected at distance $d(f) = \min_{c \in C} \operatorname{dist}_{G^{\top}}(c, f)$.
+- **Token budgeting:** the agent stays under the provider's limit (about $8000$ tokens per minute on the free tier) by compacting context and retrying when throttled.
+
+### Challenges we faced
+
+- **Large repositories.** A full graph froze the browser, so the graph loads one level at a time. The first graph build could also exceed the frontend's 15-second timeout, which showed "The request timed out" right after "Repository connected successfully". Long-running calls now allow 10 minutes and show a progress message.
+- **Hallucinated citations.** Every citation is validated against the real file list, with a rule-based fallback.
+- **Rate limits.** Context compaction and the fast path keep long investigations usable on a free tier.
+- **Imprecise call graphs.** Call edges are name-based, so call cycles are approximate. They are shown separately from import cycles.
+- **No leftovers.** Clones and indexes are deleted when you leave, so cleanup has to be reliable.
+
+### Accomplishments
+
+- Answers you can check: every claim cites `path:line`.
+- A real tool-using agent that shows the steps it took.
+- Large repositories work through lazy loading and long timeouts with progress feedback.
+- Graph, cycles, guided tour, PR impact analysis and AI agent share one repo index.
+- Usable on a free LLM tier, with 100+ pytest tests, a Dockerfile and a Render blueprint.
+
+### What we learned
+
+- Letting the LLM explain facts we computed is more reliable than letting it discover them.
+- Tools beat context stuffing: an agent that reads the exact file is more accurate than one given a large, noisy prompt.
+- Large inputs are a design problem (lazy loading, timeouts, progress), not a late fix.
+- Validate model output, and state the limits honestly.
+- Rate limits shape the architecture, not just the configuration.
+
+### What's next
+
+Streaming answers, local-diff impact analysis, import resolution for Java and Go, persistent workspaces, background graph builds with progress polling, authentication and rate limits, and better call graphs through real symbol resolution.
+
+---
+
 ## Author
 
 **Shivesh Parashar**

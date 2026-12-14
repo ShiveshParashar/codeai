@@ -16,7 +16,6 @@ FROM python:3.11-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
-    HF_HOME=/opt/hf-cache \
     TOKENIZERS_PARALLELISM=false
 
 # git: repositories are cloned with GitPython
@@ -26,12 +25,8 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# CPU-only PyTorch comes from the extra index line at the top of requirements.txt
 COPY requirements.txt ./
 RUN pip install -r requirements.txt
-
-# Bake the embedding model into the image so the first request is not a 90 MB download.
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
 
 COPY app/ ./app/
 COPY --from=frontend /frontend/dist ./frontend/dist
@@ -39,8 +34,12 @@ COPY --from=frontend /frontend/dist ./frontend/dist
 # Clones, the vector index and repo profiles are created at runtime, relative to /app.
 RUN useradd --create-home appuser \
     && mkdir -p repositories chroma_db repo_profiles \
-    && chown -R appuser:appuser /app /opt/hf-cache
+    && chown -R appuser:appuser /app
 USER appuser
+
+# Bake the ONNX embedding model into the image (cached in appuser's home) so the first
+# request is not a download.
+RUN python -c "from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2; ONNXMiniLM_L6_V2()(['warm'])"
 
 EXPOSE 8000
 # Render (and most hosts) provide $PORT; default to 8000 locally.

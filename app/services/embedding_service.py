@@ -2,28 +2,27 @@ _model = None
 
 
 def get_embedding_model():
+    """all-MiniLM-L6-v2 via ChromaDB's bundled ONNX runtime (no PyTorch, ~200 MB RAM)."""
     global _model
 
     if _model is None:
         try:
-            from sentence_transformers import SentenceTransformer
+            from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
         except ImportError:
             raise RuntimeError(
-                "SentenceTransformers is not installed. Semantic indexing is unavailable."
+                "chromadb/onnxruntime is not installed. Semantic indexing is unavailable."
             )
 
-        _model = SentenceTransformer("all-MiniLM-L6-v2")
+        _model = ONNXMiniLM_L6_V2()
 
     return _model
 
 
 def generate_embedding(text: str):
-    model = get_embedding_model()
-    vector = model.encode(text, normalize_embeddings=True)
-    return vector.tolist()
+    return generate_embeddings([text])[0]
 
 
 def generate_embeddings(texts: list[str]):
     model = get_embedding_model()
-    vectors = model.encode(texts, normalize_embeddings=True)
-    return vectors.tolist()
+    # The ONNX model returns L2-normalised vectors, same as the previous setup.
+    return [[float(x) for x in v] for v in model(list(texts))]
