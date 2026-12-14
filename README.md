@@ -13,6 +13,35 @@ CodeMind AI clones a repository, profiles it, indexes it for semantic search, dr
 
 ---
 
+## Screenshots
+
+### Repository Connector
+Connect any GitHub repository and explore it as a lazy-loading dependency graph. Folders and files expand on click.
+
+![Repository Connector](docs/screenshots/repo-connector.png)
+
+### Dependency Search
+Filter the graph by file or function name, find import and call cycles, inspect node details, and print or download the result.
+
+![Dependency Search](docs/screenshots/dependency-search.png)
+
+### Guided Tour
+Press **Start tour** for a walk through the codebase, or ask a question such as *Where is data stored?* for a custom tour with `path:line` citations.
+
+![Guided Tour](docs/screenshots/guided-tour.png)
+
+### Impact Analyzer
+Paste a PR URL or compare two refs. Changed files are red, dependents are orange, and affected entry points and tests are listed on the side.
+
+![Impact Analyzer](docs/screenshots/impact-analyzer.png)
+
+### AI Engineering Agent
+Ask questions about the repository. The agent reads files, searches and follows calls, then answers with citations.
+
+![AI Engineering Agent](docs/screenshots/ai-agent.png)
+
+---
+
 ## What it does
 
 | Step | What happens |
@@ -29,7 +58,7 @@ CodeMind AI clones a repository, profiles it, indexes it for semantic search, dr
 ### Key features
 
 - **Works without a README.** The agent builds its own understanding from the code and the repo profile.
-- **Scales to large repositories.** The graph loads one level at a time. Only the folder or file you click is expanded.
+- **Scales to large repositories.** The graph loads one level at a time. Only the folder or file you click is expanded. Long-running requests (cloning, graph build, expanding, filtering) allow up to 10 minutes instead of failing with "The request timed out", and the UI shows a progress message such as "Building dependency graph… large repositories can take a few minutes" while it works.
 - **Agentic answers, not guesses.** The agent can list folders, read files (with line ranges), grep, find definitions, trace callers and callees, follow file imports, and run semantic search. It is instructed to cite only what it actually read.
 - **Guided tour.** Stops are chosen from facts, not by the LLM: declared entry points, the import graph and the folder layout (entry point, app setup, routing, core logic, data layer, config). The LLM only phrases the explanations, and any text citing a file that does not exist is replaced by a rule-based explanation, so the tour never points at code that is not there.
 - **Ask-the-tour.** A free-text question becomes a custom tour of 2 to 7 stops. Relevant code is found by semantic search, name matches on paths and symbols, and a content scan as a fallback; the import graph then orders the stops as a flow (where a request enters first, where data ends up last). Each explanation may only cite its own file and its direct neighbours, so text attached to the wrong stop is rejected.

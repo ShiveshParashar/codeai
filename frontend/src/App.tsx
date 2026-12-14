@@ -17,7 +17,8 @@ type CycleSummary = { status: string; counts: { imports: number; calls: number; 
 type ChatMessage = { role: 'user' | 'assistant'; content: string; sources?: Source[]; steps?: Step[] }
 type Source = { name?: string; path?: string; type?: string }
 
-const requestJson = async (url: string, options?: RequestInit, timeoutMs = 15000) => {
+const GRAPH_TIMEOUT_MS = 600000
+const requestJson = async (url: string, options?: RequestInit, timeoutMs = 60000) => {
   const controller = new AbortController()
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
   try {
@@ -82,7 +83,9 @@ function App() {
   // children when clicked, so very large repositories stay fast.
   const loadFullGraph = async (id: string) => {
     try {
-      const graph = await requestJson(`/api/repo/graph?repo_id=${encodeURIComponent(id)}`)
+      setConnectStatus('Building dependency graph… large repositories can take a few minutes')
+      const graph = await requestJson(`/api/repo/graph?repo_id=${encodeURIComponent(id)}`, undefined, GRAPH_TIMEOUT_MS)
+      setConnectStatus('Repository connected successfully')
       setFullGraph({ nodes: graph.nodes || [], edges: graph.edges || [] })
       setExpanded(new Set([id]))
       setSummary({ files: graph.number_of_files ?? 0, folders: graph.number_of_folders ?? 0 })
@@ -184,7 +187,7 @@ function App() {
     try {
       const parentId = node.type === 'more' ? node.parent_id! : node.id
       const offset = node.type === 'more' ? node.offset ?? 0 : 0
-      const data = await requestJson(`/api/repo/graph/children?repo_id=${encodeURIComponent(repoId)}&parent_id=${encodeURIComponent(parentId)}&offset=${offset}`)
+      const data = await requestJson(`/api/repo/graph/children?repo_id=${encodeURIComponent(repoId)}&parent_id=${encodeURIComponent(parentId)}&offset=${offset}`, undefined, GRAPH_TIMEOUT_MS)
       setFullGraph(previous => {
         const base = node.type === 'more'
           ? { nodes: previous.nodes.filter(item => item.id !== node.id), edges: previous.edges.filter(edge => edge.to !== node.id) }
@@ -217,7 +220,7 @@ function App() {
     if (!repoId) { setFilterError('Connect a repository first.'); return }
     setQuery(value); setFilterLoading(true); setFilterError(''); setSelectedNode(null); setCycleSummary(null)
     try {
-      const data = await requestJson(`/api/graph/filter?repo_id=${encodeURIComponent(repoId)}&query=${encodeURIComponent(value)}`)
+      const data = await requestJson(`/api/graph/filter?repo_id=${encodeURIComponent(repoId)}&query=${encodeURIComponent(value)}`, undefined, GRAPH_TIMEOUT_MS)
       if (data.status === 'no_results' || !data.nodes?.length) {
         setFilteredGraph({ nodes: [], edges: [] }); setFilterError(`No results found for “${value}”.`)
       } else setFilteredGraph({ nodes: data.nodes || [], edges: data.edges || [], targets: data.targets || [] })
