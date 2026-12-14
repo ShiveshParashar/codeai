@@ -261,7 +261,7 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand"><div className="brand-mark"><FolderGit2 size={19} /></div><div><b>Repo Explorer</b><span>Engineering Intelligence</span></div></div>
+        <div className="brand"><div className="brand-mark"><FolderGit2 size={19} /></div><div><b>CodeAI</b><span>Engineering Intelligence</span></div></div>
         <nav className="tabs" aria-label="Main navigation">{tabs.map(item => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? 'tab active' : 'tab'} onClick={() => setTab(item.id)}><Icon size={16} />{item.label}</button> })}</nav>
         <button className="theme-button" onClick={() => setDark(value => !value)} aria-label="Toggle theme">{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
       </header>
