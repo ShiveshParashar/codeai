@@ -158,6 +158,29 @@ npm run dev        # Vite dev server
 
 ---
 
+## Deploy
+
+The repo includes a [Dockerfile](Dockerfile) (builds the React UI, then the Python image) and a [render.yaml](render.yaml) blueprint.
+
+**Render**
+1. Push this repo to GitHub.
+2. In Render: **New → Blueprint**, pick the repo.
+3. Paste your `GROQ_API_KEY` when asked.
+4. Open the URL Render gives you.
+
+**Anywhere with Docker**
+```bash
+docker build -t codemind-ai .
+docker run -p 8000:8000 -e GROQ_API_KEY=your_key codemind-ai
+```
+
+Notes:
+- The app needs about **2 GB of RAM** (PyTorch plus the embedding model). Render's 512 MB tiers will run out of memory.
+- Cloned repositories and the search index live inside the container and disappear on restart. That matches the app's "no leftovers" design.
+- The app clones any GitHub URL it is given and spends your LLM key. Keep the deployed link private or add authentication before sharing it widely.
+
+---
+
 ## Using it
 
 1. Open **Repository Connector**, paste a GitHub URL, click connect. The first graph level appears when cloning finishes.

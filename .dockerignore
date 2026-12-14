@@ -1,0 +1,25 @@
+# keep secrets, local state and build output out of the image
+.env
+.git
+.gitignore
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# runtime state (recreated inside the container)
+repositories/
+chroma_db/
+repo_profiles/
+
+# the frontend is built inside the image
+frontend/node_modules/
+frontend/dist/
+
+# not needed at runtime
+tests/
+docker/
+test_neo4j.py
+README.md

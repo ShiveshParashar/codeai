@@ -1,0 +1,19 @@
+# Render Blueprint: deploys CodeMind AI from the Dockerfile.
+# Dashboard -> New -> Blueprint -> pick this repo, then paste your GROQ_API_KEY when asked.
+services:
+  - type: web
+    name: codemind-ai
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    # The embedding model and PyTorch need roughly 1.5-2 GB of RAM. Render's 512 MB tiers
+    # will be killed out of memory, so use a plan with at least 2 GB.
+    plan: standard
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false            # set in the dashboard; never commit it
+      - key: GROQ_TPM_LIMIT    # tokens per minute allowed by YOUR Groq plan
+        value: "8000"
+      - key: GROQ_REASONING_EFFORT
+        value: low
