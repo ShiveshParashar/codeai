@@ -36,12 +36,10 @@ EMBED_BATCH_SIZE = 256
 
 
 def _embedding_text(chunk: dict) -> str:
-    """Text that is embedded: includes path and symbol so they are searchable."""
-    return (
-        f"File: {chunk['file_path']}\n"
-        f"Symbol: {chunk['symbol_name']} ({chunk['symbol_type']})\n"
-        f"{chunk['content']}"
-    )
+    """Text that is embedded: a readable description first, then compact code."""
+    from app.services.embedding_text import build_embedding_text
+
+    return build_embedding_text(chunk)
 
 
 def store_chunks(repository_id: str, chunks: list) -> int:
@@ -78,30 +76,62 @@ def store_chunks(repository_id: str, chunks: list) -> int:
     return len(unique)
 
 
+MAX_CHUNKS_PER_FILE = 3
+KEYWORD_NAME_WEIGHT = 0.35
+
+
 def search_code(repository_id: str, query: str, limit=5) -> list:
-    """Semantic search; each result includes the chunk id."""
+    """Hybrid search: vector similarity, re-ranked by keyword matches, one file at a time.
+
+    Fetches extra candidates, boosts chunks whose symbol or path contains the
+    question's words, and keeps at most MAX_CHUNKS_PER_FILE per file so one big
+    file cannot crowd out everything else. Each result includes the chunk id.
+    """
     collection = get_collection(repository_id)
     if collection is None or collection.count() == 0:
         return []
 
     from app.services.embedding_service import generate_embedding
+    from app.services.embedding_text import expand_query, keyword_score, query_keywords
 
-    query_embedding = generate_embedding(query)
+    total = collection.count()
     results = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=min(limit, collection.count())
+        query_embeddings=[generate_embedding(expand_query(query))],
+        n_results=min(max(limit * 3, limit + 10), total),
     )
 
-    output = []
+    keywords = query_keywords(query)
+    candidates = []
     for i in range(len(results["ids"][0])):
-        output.append({
+        metadata = results["metadatas"][0][i]
+        content = results["documents"][0][i]
+        distance = results["distances"][0][i]
+        score = (1 - distance) + KEYWORD_NAME_WEIGHT * keyword_score(keywords, metadata, content)
+        candidates.append({
             "id": results["ids"][0][i],
-            "content": results["documents"][0][i],
-            "metadata": results["metadatas"][0][i],
-            "distance": results["distances"][0][i]
+            "content": content,
+            "metadata": metadata,
+            "distance": distance,
+            "_score": score,
         })
 
-    return output
+    candidates.sort(key=lambda item: item["_score"], reverse=True)
+
+    per_file: dict[str, int] = {}
+    output = []
+    overflow = []
+    for item in candidates:
+        path = item["metadata"].get("file_path")
+        if per_file.get(path, 0) >= MAX_CHUNKS_PER_FILE:
+            overflow.append(item)
+            continue
+        per_file[path] = per_file.get(path, 0) + 1
+        output.append(item)
+    output.extend(overflow)  # only used when there are too few distinct files
+
+    for item in output:
+        item.pop("_score", None)
+    return output[:limit]
 
 
 def get_file_chunks(repository_id: str, file_path: str) -> list:

@@ -1,6 +1,8 @@
 import json
 import logging
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from app.services.agent_tools import TOOLS, RepoTools
 from app.services.llm_service import (
@@ -18,6 +20,9 @@ logger = logging.getLogger(__name__)
 MAX_STEPS = int(os.getenv("AGENT_MAX_STEPS", "8"))
 # Reply size is part of what Groq counts against the per-minute allowance.
 MAX_TOKENS = int(os.getenv("AGENT_MAX_TOKENS", "2200"))
+# After this many seconds the agent stops investigating and writes its answer
+# from what it has already read, so no question waits minutes.
+TIME_BUDGET_SECONDS = float(os.getenv("AGENT_TIME_BUDGET", "40"))
 CHARS_PER_TOKEN = 3.0
 KEEP_RECENT_TOOL_RESULTS = 2
 
@@ -80,8 +85,8 @@ def compact_messages(messages: list[dict], budget: int, prompt_index: int | None
 
 TOOL_GUIDANCE = (
     "\n\nYou are an investigating agent with read-only tools for this repository: "
-    "list_dir, read_file, grep, find_symbol, call_graph, semantic_search, summarize_path and "
-    "file_dependencies. "
+    "list_dir, read_file, grep, find_symbol, call_graph, semantic_search, summarize_path, "
+    "file_dependencies, find_files and list_endpoints. "
     "The initial evidence may be incomplete or only loosely related. For any "
     "question about what code does, verify it: open the relevant code with "
     "read_file (use line ranges for long files), find usages with grep, and use "
@@ -109,7 +114,9 @@ TOOL_GUIDANCE = (
     "- What does a function or class do: find_symbol, then call_graph for callers and callees.\n"
     "- What depends on / uses a file, or what would break: file_dependencies, then call_graph.\n"
     "- Where is something (config, a route, a constant): grep first, then read_file around the hit.\n"
-    "- Tests, config, build or deploy: summarize_path on tests/ or read the manifest and Dockerfile.\n"
+    "- What endpoints, APIs, routes or commands exist: list_endpoints, then read_file on the handlers.\n"
+    "- Find a config, test, migration or any file by name: find_files.\n"
+    "- Tests, config, build or deploy: find_files or summarize_path on tests/, or read the manifest and Dockerfile.\n"
     "- Broad questions: cover the main parts in a structured answer, and say which parts you "
     "did not look at instead of guessing."
 )
@@ -239,8 +246,12 @@ def run_agent(
     answer = None
     evidence: list[str] = []
 
+    started = time.monotonic()
     try:
         for _ in range(MAX_STEPS):
+            if evidence and time.monotonic() - started > TIME_BUDGET_SECONDS:
+                logger.info("Agent time budget reached after %d tool calls", len(evidence))
+                break
             compact_messages(messages, input_token_budget(), prompt_index)
             response = create_with_retry(
                 client,
@@ -259,8 +270,16 @@ def run_agent(
                 break
 
             messages.append(_assistant_message(message))
-            for call in message.tool_calls:
-                result = tools.run(call.function.name, call.function.arguments)
+            calls = list(message.tool_calls)
+            if len(calls) > 1:
+                # Independent calls (grep, search, read) run side by side.
+                with ThreadPoolExecutor(max_workers=min(4, len(calls))) as pool:
+                    results = list(pool.map(
+                        lambda call: tools.run(call.function.name, call.function.arguments), calls,
+                    ))
+            else:
+                results = [tools.run(calls[0].function.name, calls[0].function.arguments)]
+            for call, result in zip(calls, results):
                 evidence.append(_evidence_label(call) + "\n" + result)
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
     except Exception:

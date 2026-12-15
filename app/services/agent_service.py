@@ -1,4 +1,6 @@
 import re
+import time
+from collections import OrderedDict
 from pathlib import Path, PurePosixPath
 
 from app.services.repo_profile_service import ensure_profile, profile_to_text
@@ -469,6 +471,7 @@ def build_context(
 
 
 _ONE_SHOT_INTENTS = {"stats", "overview", "setup"}
+_DEPTH_WORDS = ("every file", "each file", "all files", "line by line", "in detail", "step by step", "deep dive")
 
 
 def _evidence_is_complete(intent: str, context: str) -> bool:
@@ -479,6 +482,9 @@ def _evidence_is_complete(intent: str, context: str) -> bool:
     """
     if intent in _ONE_SHOT_INTENTS:
         return True
+    if intent == "path":
+        # The folder digest lists every file; skip the investigation unless it was cut short.
+        return "FOLDER SUMMARY" in context and "more source files" not in context
     if intent == "file":
         return "FULL FILE " in context and "[file truncated]" not in context
     return False
@@ -497,7 +503,7 @@ def _merge_sources(*groups: list[dict], limit: int = 14) -> list[dict]:
     return merged[:limit]
 
 
-def answer_question(
+def _answer_question_raw(
     repository_id: str,
     question: str,
     history: list[dict] | None = None,
@@ -520,7 +526,11 @@ def answer_question(
     profile = ensure_profile(repository_id)
     planned_intent = classify_question(question, profile)
 
-    if agent_enabled and fast_path and planned_intent in _ONE_SHOT_INTENTS | {"file"}:
+    wants_depth = any(w in question.lower() for w in _DEPTH_WORDS)
+    if planned_intent == "path" and wants_depth:
+        planned_intent = "code"  # "explain every file in X" deserves the full investigation
+
+    if agent_enabled and fast_path and planned_intent in _ONE_SHOT_INTENTS | {"file", "path"}:
         context, sources, intent = build_context(repository_id, question, history)
         if _evidence_is_complete(intent, context):
             answer = generate_answer(question, context, history=history)
@@ -549,3 +559,61 @@ def answer_question(
 
     answer = generate_answer(question, context, history=history)
     return {"answer": answer, "sources": sources, "intent": intent, "steps": []}
+
+
+# Repeat questions (for example the starter buttons) are answered instantly.
+_CACHE_TTL_SECONDS = 1800
+_CACHE_MAX_ENTRIES = 200
+_answer_cache: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
+
+
+def _cache_key(repository_id: str, question: str, history: list[dict] | None) -> tuple:
+    recent = tuple(str(m.get("content", ""))[:200] for m in (history or [])[-2:])
+    return (repository_id, " ".join(question.lower().split()), recent)
+
+
+def _cache_get(key: tuple) -> dict | None:
+    entry = _answer_cache.get(key)
+    if entry is None:
+        return None
+    stored_at, result = entry
+    if time.monotonic() - stored_at > _CACHE_TTL_SECONDS:
+        _answer_cache.pop(key, None)
+        return None
+    _answer_cache.move_to_end(key)
+    return {**result, "cached": True}
+
+
+def _cache_put(key: tuple, result: dict) -> None:
+    _answer_cache[key] = (time.monotonic(), result)
+    _answer_cache.move_to_end(key)
+    while len(_answer_cache) > _CACHE_MAX_ENTRIES:
+        _answer_cache.popitem(last=False)
+
+
+def answer_question(
+    repository_id: str,
+    question: str,
+    history: list[dict] | None = None,
+) -> dict:
+    """Answer a question, then verify the citations and add follow-up suggestions."""
+    from app.services.answer_checks import suggest_followups, with_citation_warning
+    from app.services.repository_service import get_repository_path
+
+    key = _cache_key(repository_id, question, history)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+
+    result = _answer_question_raw(repository_id, question, history)
+    files = (ensure_profile(repository_id) or {}).get("files", [])
+
+    try:
+        root = Path(get_repository_path(repository_id)).resolve()
+        result["answer"] = with_citation_warning(result["answer"], files, root)
+    except Exception:
+        pass  # a failed check must never lose the answer
+
+    result["suggestions"] = suggest_followups(result.get("intent", ""), result.get("sources", []), files)
+    _cache_put(key, result)
+    return result

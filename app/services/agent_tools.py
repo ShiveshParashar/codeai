@@ -12,6 +12,22 @@ MAX_GREP_RESULTS = 40
 MAX_GREP_FILES = 4000
 MAX_GREP_FILE_BYTES = 1_000_000
 MAX_LIST_ENTRIES = 200
+MAX_FOUND_FILES = 60
+MAX_ENDPOINTS = 60
+
+_ENDPOINT_REGEX = re.compile(
+    r"@\w+\.(?:get|post|put|patch|delete|route|api_route|websocket)\s*\("      # FastAPI / Flask
+    r"|@(?:Get|Post|Put|Patch|Delete|Request)Mapping\s*\("                    # Spring
+    r"|\b(?:app|router|api|server|r)\.(?:get|post|put|patch|delete|all|use)\s*\(\s*['\"`/]"  # Express / Gin
+    r"|\b(?:path|re_path|url)\s*\(\s*r?['\"]"                                  # Django
+    r"|\.(?:GET|POST|PUT|PATCH|DELETE|HandleFunc|Handle)\s*\(\s*\""            # Go
+    r"|@click\.(?:command|group)|@\w+\.command\s*\(|add_parser\s*\("         # CLI
+    r"|^\s*(?:get|post|put|patch|delete|resources?)\s+['\":]",                 # Rails
+    re.IGNORECASE,
+)
+_ENDPOINT_SUFFIXES = (
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".java", ".kt", ".go", ".rb", ".php", ".cs",
+)
 
 # JSON schemas for native function calling.
 TOOLS = [
@@ -103,6 +119,30 @@ TOOLS = [
                 "type": "object",
                 "properties": {"path": {"type": "string"}},
                 "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_files",
+            "description": "Find files by name or glob (for example 'Dockerfile', '*.sql', 'test_*.py', 'auth'). Use to locate configs, tests, migrations or any file when you do not know its folder.",
+            "parameters": {
+                "type": "object",
+                "properties": {"pattern": {"type": "string"}},
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_endpoints",
+            "description": "List the HTTP routes / API endpoints / CLI commands declared in the code (FastAPI, Flask, Django, Express, Spring, Go, Rails...). Use for 'what endpoints/APIs/routes/commands does this expose'.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "Optional folder to limit the search."}},
+                "required": [],
             },
         },
     },
@@ -426,6 +466,48 @@ class RepoTools:
             f"Imported by ({len(imported_by)}): {', '.join(imported_by[:40]) or 'no project files'}"
             + (" ..." if len(imported_by) > 40 else "")
         )
+
+    def tool_find_files(self, pattern: str) -> str:
+        import fnmatch
+
+        needle = (pattern or "").strip().replace("\\", "/").lower()
+        if not needle:
+            return "Give a file name, part of a name, or a glob such as '*.sql'."
+        files = self.profile.get("files", [])
+        glob = any(ch in needle for ch in "*?[")
+        if glob:
+            hits = [
+                f for f in files
+                if fnmatch.fnmatch(f.lower(), needle) or fnmatch.fnmatch(Path(f).name.lower(), needle)
+            ]
+        else:
+            hits = [f for f in files if needle in f.lower()]
+        if not hits:
+            return f"No file matches '{pattern}'."
+        for f in hits[:3]:
+            self._add_source(f)
+        extra = f"\n... and {len(hits) - MAX_FOUND_FILES} more" if len(hits) > MAX_FOUND_FILES else ""
+        return f"{len(hits)} file(s) match '{pattern}':\n" + "\n".join(hits[:MAX_FOUND_FILES]) + extra
+
+    def tool_list_endpoints(self, path: str = "") -> str:
+        base = self._resolve(path)
+        if base is None or not base.exists():
+            return f"Path not found: {path}"
+
+        rows = []
+        for relative, number, line in self._scan(_ENDPOINT_REGEX, base, MAX_ENDPOINTS * 3):
+            if not relative.lower().endswith(_ENDPOINT_SUFFIXES):
+                continue
+            rows.append(f"{relative}:{number}: {line.strip()[:150]}")
+            if len(rows) >= MAX_ENDPOINTS:
+                break
+        if not rows:
+            return "No route or command declarations were recognised. Try grep for the framework's router."
+        for row in rows[:4]:
+            file, number = row.split(":")[:2]
+            self._add_source(file, None, int(number), int(number))
+        note = f"\n(first {MAX_ENDPOINTS} shown; pass a folder to narrow)" if len(rows) >= MAX_ENDPOINTS else ""
+        return f"{len(rows)} route/command declaration(s):\n" + "\n".join(rows) + note
 
     def tool_semantic_search(self, query: str, limit: int = 6) -> str:
         from app.services.vector_service import search_code

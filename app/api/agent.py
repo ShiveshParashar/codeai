@@ -104,4 +104,5 @@ def agent_chat(request: AgentChatRequest):
         "references": sources,
         "intent": result["intent"],
         "steps": result.get("steps", []),
+        "suggestions": result.get("suggestions", []),
     }

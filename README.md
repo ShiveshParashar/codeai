@@ -59,7 +59,7 @@ Ask questions about the repository. The agent reads files, searches and follows 
 
 - **Works without a README.** The agent builds its own understanding from the code and the repo profile.
 - **Scales to large repositories.** The graph loads one level at a time. Only the folder or file you click is expanded. Long-running requests (cloning, graph build, expanding, filtering) allow up to 10 minutes instead of failing with "The request timed out", and the UI shows a progress message such as "Building dependency graph… large repositories can take a few minutes" while it works.
-- **Agentic answers, not guesses.** The agent can list folders, read files (with line ranges), grep, find definitions, trace callers and callees, summarize any folder or file, follow file imports, and run semantic search. It is instructed to cite only what it actually read.
+- **Agentic answers, not guesses.** The agent can list folders, read files (with line ranges), grep, find definitions, trace callers and callees, summarize any folder or file, find files by name, list API routes and commands, follow file imports, and run semantic search. Every `path:line` citation in an answer is checked against the real files, and unverifiable ones are flagged. Each answer also offers clickable follow-up questions. It is instructed to cite only what it actually read.
 - **Guided tour.** Stops are chosen from facts, not by the LLM: declared entry points, the import graph and the folder layout (entry point, app setup, routing, core logic, data layer, config). The LLM only phrases the explanations, and any text citing a file that does not exist is replaced by a rule-based explanation, so the tour never points at code that is not there.
 - **Ask-the-tour.** A free-text question becomes a custom tour of 2 to 7 stops. Relevant code is found by semantic search, name matches on paths and symbols, and a content scan as a fallback; the import graph then orders the stops as a flow (where a request enters first, where data ends up last). Each explanation may only cite its own file and its direct neighbours, so text attached to the wrong stop is rejected.
 - **Change impact analysis.** The Impact Analyzer tab reads a PR or a two-ref comparison from the GitHub API, maps the changed lines to functions, and walks the import and call graph to find what is affected, which entry points are hit, and which tests reference the change. The summary is written by the LLM from those computed facts only, with an instant rule-based fallback.
@@ -164,6 +164,7 @@ Optional tuning:
 | `GROQ_REASONING_EFFORT` | Reasoning depth (`low`, `medium`, `high`) | `low` |
 | `GROQ_TPM_LIMIT` | Your plan's tokens-per-minute limit | `8000` |
 | `AGENT_MAX_STEPS` | Max tool-use rounds per question | `8` |
+| `AGENT_TIME_BUDGET` | Seconds of investigation before the agent answers from what it has read | `40` |
 | `AGENT_MAX_TOKENS` | Max tokens per agent reply | set in code |
 | `AGENT_TOOLS` | `0` turns the tool-using agent off | on |
 | `AGENT_FAST_PATH` | `0` turns the single-call fast path off | on |

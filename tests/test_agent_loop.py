@@ -192,6 +192,7 @@ def test_answer_question_uses_agent_and_falls_back_on_failure(tools, monkeypatch
 
     monkeypatch.setattr(agent_loop, "run_agent", boom)
     monkeypatch.setattr("app.services.llm_service.generate_answer", lambda q, c, history=None: "single-shot answer")
+    agent_service._answer_cache.clear()
     out = agent_service.answer_question("rid", "how does it work?")
     assert out["answer"] == "single-shot answer" and out["steps"] == []
 
