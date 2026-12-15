@@ -1,4 +1,4 @@
-# 🧠 CodeMind AI
+# 🧠 CodeAI
 
 **Paste a GitHub URL. Understand the codebase in minutes.**
 
