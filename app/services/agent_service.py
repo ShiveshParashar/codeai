@@ -60,7 +60,10 @@ _OVERVIEW_WORDS = (
     "director", "readme", "about this", "explain the project",
     "explain this project", "explain the repo", "how is the project",
     "main file", "organized", "organised", "flow", "workflow", "how does it work",
-    "how it works",
+    "how it works", "what does it do", "what it does", "what do they do",
+    "tell me about", "describe the project", "describe this", "main features",
+    "key features", "features of", "components", "modules", "what is it for",
+    "what is the use", "use case", "what problem",
 )
 
 _SETUP_FILES = {
@@ -107,6 +110,46 @@ def _find_mentioned_files(question: str, profile: dict | None) -> list[str]:
     return matches[:MAX_FILE_MATCHES]
 
 
+_DIR_CONTEXT_WORDS = (
+    "folder", "directory", "dir ", "package", "module", "subpackage",
+    "component", "section", "part of",
+)
+
+
+def _find_mentioned_dirs(question: str, profile: dict | None) -> list[str]:
+    """Folders from the profile that the question names (full path or folder name)."""
+    if not profile or not profile.get("files"):
+        return []
+
+    from app.services.path_summary import directories_of
+
+    folders = directories_of(profile["files"])
+    lowered = f" {question.lower()} "
+    tokens = {
+        token.strip(".,;:!?()[]'\"`/").lower().replace("\\", "/")
+        for token in re.findall(r"[\w./\\-]+", question)
+    }
+    tokens.discard("")
+    has_context = any(word in lowered for word in _DIR_CONTEXT_WORDS)
+
+    exact = [d for d in folders if d.lower() in tokens or f"{d.lower()}/" in lowered]
+    if exact:
+        # "pkg/sub" also contains "pkg/": keep only the most specific folders.
+        exact = [d for d in exact if not any(o != d and o.startswith(d + "/") for o in exact)]
+        return sorted(exact, key=len, reverse=True)[:MAX_FILE_MATCHES]
+
+    by_name = [
+        d for d in folders
+        if PurePosixPath(d).name.lower() in tokens
+        and len(PurePosixPath(d).name) >= 4
+        and PurePosixPath(d).name.lower() not in _STOPWORDS
+    ]
+    # A bare folder name is only trusted with folder-ish wording or when it is unambiguous.
+    if by_name and (has_context or len(by_name) == 1):
+        return sorted(by_name, key=lambda d: (d.count("/"), d))[:MAX_FILE_MATCHES]
+    return []
+
+
 def extract_identifiers(question: str) -> list[str]:
     """Code-like names in a question (snake_case, CamelCase, dotted), best first."""
     words = re.findall(r"[A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)*", question)
@@ -126,17 +169,21 @@ def extract_identifiers(question: str) -> list[str]:
 
 
 def classify_question(question: str, profile: dict | None = None) -> str:
-    """Return "file", "functions", "relations", "stats", "setup", "overview" or "code"."""
+    """Return "file", "path", "functions", "relations", "stats", "setup", "overview" or "code"."""
     if _find_mentioned_files(question, profile):
         return "file"
+
+    text = f" {question.lower()} "
+    if _find_mentioned_dirs(question, profile) and not any(w in text for w in _RELATION_WORDS):
+        return "path"
 
     text = f" {question.lower()} "
 
     for intent, words in (
         ("functions", _FUNCTION_WORDS),
+        ("relations", _RELATION_WORDS),
         ("stats", _STATS_WORDS),
         ("setup", _SETUP_WORDS),
-        ("relations", _RELATION_WORDS),
         ("overview", _OVERVIEW_WORDS),
     ):
         if any(word in text for word in words):
@@ -293,6 +340,7 @@ def build_context(
     used = len(parts[0])
 
     candidates: list[dict] = []
+    path_sources: list[dict] = []
     relation_names = list(identifiers)
 
     if intent == "file":
@@ -326,6 +374,17 @@ def build_context(
                 used += len(full) + 2
             else:
                 candidates.extend(get_file_chunks(repository_id, path))
+
+    if intent == "path":
+        from app.services.path_summary import summarize_path
+        from app.services.repository_service import get_repository_path
+
+        root = Path(get_repository_path(repository_id)).resolve()
+        for folder in _find_mentioned_dirs(question, profile):
+            digest = summarize_path(root, (profile or {}).get("files", []), folder)
+            parts.append(digest)
+            used += len(digest) + 2
+            path_sources.append({"file_path": folder, "symbol_name": None, "start_line": None, "end_line": None})
 
     if intent in {"overview", "setup"}:
         for path in _doc_paths(profile, intent):
@@ -365,7 +424,7 @@ def build_context(
         pass
 
     seen_ids: set = set()
-    sources: list[dict] = []
+    sources: list[dict] = list(path_sources)
     seen_sources: set[tuple] = set()
 
     for chunk in candidates:

@@ -15,7 +15,7 @@ from app.services.llm_service import (
 
 logger = logging.getLogger(__name__)
 
-MAX_STEPS = int(os.getenv("AGENT_MAX_STEPS", "6"))
+MAX_STEPS = int(os.getenv("AGENT_MAX_STEPS", "8"))
 # Reply size is part of what Groq counts against the per-minute allowance.
 MAX_TOKENS = int(os.getenv("AGENT_MAX_TOKENS", "2200"))
 CHARS_PER_TOKEN = 3.0
@@ -80,7 +80,8 @@ def compact_messages(messages: list[dict], budget: int, prompt_index: int | None
 
 TOOL_GUIDANCE = (
     "\n\nYou are an investigating agent with read-only tools for this repository: "
-    "list_dir, read_file, grep, find_symbol, call_graph and semantic_search. "
+    "list_dir, read_file, grep, find_symbol, call_graph, semantic_search, summarize_path and "
+    "file_dependencies. "
     "The initial evidence may be incomplete or only loosely related. For any "
     "question about what code does, verify it: open the relevant code with "
     "read_file (use line ranges for long files), find usages with grep, and use "
@@ -97,7 +98,20 @@ TOOL_GUIDANCE = (
     "discover them, and do not open a file unless the question needs it. "
     "NEVER fill gaps with what is 'typical' for the framework. Every field name, route, "
     "parameter or value you state must come from code you actually read in this conversation. "
-    "If you did not read it, say you did not, and read it first if you still have steps."
+    "If you did not read it, say you did not, and read it first if you still have steps.\n\n"
+    "HOW TO ANSWER EACH KIND OF QUESTION:\n"
+    "- What does a folder, package or module do: summarize_path on it, then read_file on its "
+    "most important file or two; explain its role and how its files fit together.\n"
+    "- What does the project do / how is it organised: use the profile, README and entry points; "
+    "summarize_path on the main folders; say what you inferred if there is no README.\n"
+    "- How does a feature work (login, payments, search): semantic_search and grep for the "
+    "feature, then follow the flow file by file with read_file and call_graph, in order.\n"
+    "- What does a function or class do: find_symbol, then call_graph for callers and callees.\n"
+    "- What depends on / uses a file, or what would break: file_dependencies, then call_graph.\n"
+    "- Where is something (config, a route, a constant): grep first, then read_file around the hit.\n"
+    "- Tests, config, build or deploy: summarize_path on tests/ or read the manifest and Dockerfile.\n"
+    "- Broad questions: cover the main parts in a structured answer, and say which parts you "
+    "did not look at instead of guessing."
 )
 
 

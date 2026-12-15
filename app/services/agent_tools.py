@@ -85,6 +85,30 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "summarize_path",
+            "description": "Explain what a folder, package or file is for: its README, subfolders, and each source file's purpose and top-level symbols. Use first for any 'what does <folder/module> do' question.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "Folder or file path; empty for the repository root."}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "file_dependencies",
+            "description": "Import relationships of a file: what it imports and which files import it (Python and JS/TS). Use for 'what depends on X' and 'what does X use'.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "semantic_search",
             "description": "Search the indexed code by meaning when you do not know the exact names. Returns the most relevant code snippets.",
             "parameters": {
@@ -123,6 +147,7 @@ class RepoTools:
         self.steps: list[dict] = []
         self.sources: list[dict] = []
         self._seen_calls: set[str] = set()
+        self._import_edges: list[tuple[str, str]] | None = None
 
     # ---------- plumbing ----------
 
@@ -364,6 +389,43 @@ class RepoTools:
             return f"No call information found for '{name}'."
         return (f"The static call graph has nothing for '{name}'. Text matches for '{short}(' "
                 f"(definition and call sites mixed):\n" + "\n".join(usages))
+
+    def tool_summarize_path(self, path: str = "") -> str:
+        from app.services.path_summary import summarize_path
+
+        result = summarize_path(self.root, self.profile.get("files", []), path)
+        clean = (path or "").strip().strip("/")
+        if clean and not result.startswith("No folder"):
+            self._add_source(clean)
+        return result
+
+    def _edges(self) -> list[tuple[str, str]]:
+        if self._import_edges is None:
+            from app.services.import_graph import build_import_edges
+
+            files = self.profile.get("files", [])
+            built = build_import_edges(self.root, {f: f for f in files})
+            self._import_edges = [(e["from"], e["to"]) for e in built]
+        return self._import_edges
+
+    def tool_file_dependencies(self, path: str) -> str:
+        target, error = self._match_file(path)
+        if target is None:
+            return error
+        relative = target.relative_to(self.root).as_posix()
+        if not relative.lower().endswith((".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")):
+            return f"Import analysis supports Python and JS/TS only; {relative} is neither. Use grep instead."
+
+        edges = self._edges()
+        imports = sorted({b for a, b in edges if a == relative})
+        imported_by = sorted({a for a, b in edges if b == relative})
+        self._add_source(relative)
+        return (
+            f"{relative}\n"
+            f"Imports ({len(imports)}): {', '.join(imports) or 'no project files'}\n"
+            f"Imported by ({len(imported_by)}): {', '.join(imported_by[:40]) or 'no project files'}"
+            + (" ..." if len(imported_by) > 40 else "")
+        )
 
     def tool_semantic_search(self, query: str, limit: int = 6) -> str:
         from app.services.vector_service import search_code
